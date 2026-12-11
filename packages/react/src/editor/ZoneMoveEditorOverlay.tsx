@@ -68,6 +68,7 @@ import {
   getEdgeSegments,
   resolveDrawableEdgeSegments,
   type CameraState,
+  type ConnectionPortShape,
   type PathComponentMount,
   type PathComponentRendererContext,
   type PathComponentSlotName,
@@ -258,12 +259,20 @@ export type { CanCreatePath, CanCreatePathParams };
  */
 export type PathCreateTrigger = "drag" | "anchorClick" | "both";
 
+export type PathCreateButton = {
+  id: string;
+  placement: "right" | "bottom";
+  ariaLabel: string;
+};
+
 export type PathCreateRequestPayload = {
   sourceZoneId: ZoneId;
   sourceZone: Zone;
-  /** outlet 앵커의 캔버스 화면 좌표 rect (카메라 반영). 앵커를 못 찾으면 null. */
+  /** Consumer-supplied ID when the request came from a configured button. */
+  buttonId?: string;
+  /** 클릭한 버튼 또는 outlet 앵커의 캔버스 화면 좌표 rect. 앵커를 못 찾으면 null. */
   anchorScreenRect: Rect | null;
-  /** outlet 앵커의 뷰포트(client) 좌표 rect — 팝오버/피커 배치용. */
+  /** 클릭한 버튼 또는 outlet 앵커의 뷰포트(client) 좌표 rect — 팝오버/피커 배치용. */
   anchorClientRect: Rect | null;
   model: UniverseModel;
   layoutModel: UniverseLayoutModel;
@@ -503,6 +512,14 @@ export type ZoneMoveEditorConfig = {
    */
   pathCreateTrigger?: PathCreateTrigger;
   /**
+   * 기존 outlet 클릭 배지 대신 표시할 연결 추가 버튼을 존별로 정합니다.
+   * 위치마다 최대 하나를 반환합니다. 빈 배열이면 버튼을 숨깁니다.
+   * 버튼은 클릭으로 요청하며 outlet 드래그는 pathCreateTrigger를 따릅니다.
+   */
+  resolvePathCreateButtons?: (params: CanCreatePathParams) => readonly PathCreateButton[];
+  /** 입력 포트 위아래에 각각 더할 스냅 여유. 화면 CSS px 단위이며 기본값은 0입니다. */
+  inputPortSnapPaddingY?: number;
+  /**
    * 패스 라벨의 "재연결(→) 핸들" 노출 시점. 이 핸들을 끌어 대상 존에 놓아야 연결된다
    * (라벨 자체를 존 위로 끌어 놓는 것은 연결이 아니다).
    * - `"hover"`(기본, 기존 동작): 패스에 마우스를 올리거나 선택했을 때만.
@@ -522,7 +539,7 @@ export type ZoneMoveEditorConfig = {
    */
   canCreatePath?: CanCreatePath;
   /**
-   * outlet 앵커 클릭(트리거가 `"anchorClick"`/`"both"` 일 때)으로 패스 생성이
+   * 추가 버튼이나 outlet 앵커(트리거가 `"anchorClick"`/`"both"` 일 때) 클릭으로 패스 생성이
    * 요청되면 호출됩니다. 라이브러리는 여기서 아무 것도 만들지 않습니다 — 패스
    * "종류" 선택 UI(피커/팝오버)와 실제 생성은 소비자 몫입니다.
    *
@@ -851,6 +868,21 @@ function toLocalRect(ownerRect: Rect, childRect: Rect): Rect {
     y: childRect.y - ownerRect.y,
     width: childRect.width,
     height: childRect.height,
+  };
+}
+
+function getRectCenter(rect: Rect): Point {
+  return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+}
+
+function expandPortHandleRect(rect: Rect): Rect {
+  const center = getRectCenter(rect);
+  const size = Math.max(rect.width, 18);
+  return {
+    x: center.x - size / 2,
+    y: center.y - size / 2,
+    width: size,
+    height: size,
   };
 }
 
@@ -1731,6 +1763,7 @@ export function ZoneMoveEditorOverlay(props: {
   zoneComponents?: ZoneSlotComponentMap;
   pathComponents?: PathSlotComponentMap;
   editor?: ZoneMoveEditorConfig;
+  connectionPortShape?: ConnectionPortShape;
   resolveZoneShape?: ResolveZoneShape;
   /** 렌더러와 같은 연결선 모양 리졸버 — 선 클릭 히트테스트/칩 배치가 같은 곡선을 보게. */
   resolvePathStyle?: ResolvePathStyle;
@@ -1748,6 +1781,7 @@ export function ZoneMoveEditorOverlay(props: {
     zoneComponents,
     pathComponents,
     editor,
+    connectionPortShape,
     resolveZoneShape,
     resolvePathStyle,
     onExclusionStateChange,
@@ -1767,7 +1801,9 @@ export function ZoneMoveEditorOverlay(props: {
   const pathCreateTrigger = editor?.pathCreateTrigger ?? "drag";
   const pathConnectHandle = editor?.pathConnectHandle ?? "hover";
   const pathCreateDragEnabled = pathCreateTrigger !== "anchorClick";
-  const pathCreateClickEnabled = pathCreateTrigger !== "drag";
+  const pathCreateClickEnabled =
+    pathCreateTrigger !== "drag" && !editor?.resolvePathCreateButtons;
+  const circlePorts = connectionPortShape === "circle";
   const hudButtonStyle = useMemo<CSSProperties>(
     () => ({
       border: resolvedEditorTheme.hud.buttonBorder,
@@ -1920,6 +1956,8 @@ export function ZoneMoveEditorOverlay(props: {
     canConnectPath: editor?.canConnectPath,
     canDropZone: editor?.canDropZone,
     pathCreateTrigger: editor?.pathCreateTrigger,
+    resolvePathCreateButtons: editor?.resolvePathCreateButtons,
+    inputPortSnapPaddingY: editor?.inputPortSnapPaddingY,
     onPathCreateRequest: editor?.onPathCreateRequest,
     onZoneCreateRequest: editor?.onZoneCreateRequest,
     onPathCreated: editor?.onPathCreated,
@@ -1927,6 +1965,7 @@ export function ZoneMoveEditorOverlay(props: {
     onZoneSelectionChange: editor?.onZoneSelectionChange,
     onPathSelectionChange: editor?.onPathSelectionChange,
     onZoneResize: editor?.onZoneResize,
+    connectionPortShape,
     resolveZoneShape,
     resolvePathStyle,
     onExclusionStateChange,
@@ -1957,6 +1996,8 @@ export function ZoneMoveEditorOverlay(props: {
       canConnectPath: editor?.canConnectPath,
       canDropZone: editor?.canDropZone,
       pathCreateTrigger: editor?.pathCreateTrigger,
+      resolvePathCreateButtons: editor?.resolvePathCreateButtons,
+      inputPortSnapPaddingY: editor?.inputPortSnapPaddingY,
       onPathCreateRequest: editor?.onPathCreateRequest,
       onZoneCreateRequest: editor?.onZoneCreateRequest,
       onPathCreated: editor?.onPathCreated,
@@ -1964,6 +2005,7 @@ export function ZoneMoveEditorOverlay(props: {
       onZoneSelectionChange: editor?.onZoneSelectionChange,
       onPathSelectionChange: editor?.onPathSelectionChange,
       onZoneResize: editor?.onZoneResize,
+      connectionPortShape,
       resolveZoneShape,
       resolvePathStyle,
       onExclusionStateChange,
@@ -2361,27 +2403,43 @@ export function ZoneMoveEditorOverlay(props: {
       }
     };
 
-    const buildHoverCanConnect = (
+    const resolvePathDropTarget = (
+      point: Point,
       sourceZoneId: ZoneId,
       mode: "create" | "retarget",
       pathId?: PathId
-    ) =>
-      (targetZoneId: ZoneId): boolean => {
-        const liveModel = latestRef.current.model;
-        const sourceZone = liveModel.zonesById[sourceZoneId];
-        const targetZone = liveModel.zonesById[targetZoneId];
-        if (!sourceZone || !targetZone) return false;
-        return safeCanConnectPath({
+    ) => {
+      const {
+        model,
+        frame,
+        camera,
+        resolveZoneShape,
+        connectionPortShape,
+        inputPortSnapPaddingY,
+      } = latestRef.current;
+      const sourceZone = model.zonesById[sourceZoneId];
+      if (!frame || !sourceZone) return null;
+      return resolveInputAnchorTargetZoneId({
+        model,
+        frame,
+        camera,
+        point,
+        sourceZoneId,
+        resolveZoneShape,
+        connectionPortShape,
+        inputPortSnapPaddingY,
+        canConnect: (targetZoneId) => safeCanConnectPath({
           mode,
           sourceZoneId,
           targetZoneId,
           sourceZone,
-          targetZone,
-          model: liveModel,
+          targetZone: model.zonesById[targetZoneId],
+          model,
           pathId,
           path: pathId ? sourceZone.pathsById[pathId] : undefined,
-        });
-      };
+        }),
+      });
+    };
 
     const hasActiveGesture = () =>
       Boolean(
@@ -2604,25 +2662,17 @@ export function ZoneMoveEditorOverlay(props: {
         latestRef.current.frame &&
         latestRef.current.permissions.createPath
       ) {
-        const targetZoneId = resolveInputAnchorTargetZoneId({
-          model: latestRef.current.model,
-          frame: latestRef.current.frame,
-          camera: latestRef.current.camera,
-          point: pathCreate.currentScreenPoint,
-          canConnect: buildHoverCanConnect(pathCreate.sourceZoneId, "create"),
-          resolveZoneShape: latestRef.current.resolveZoneShape,
-          sourceZoneId: pathCreate.sourceZoneId,
-        });
+        const point = event
+          ? toCanvasScreenPoint(overlayRef.current, event.clientX, event.clientY)
+          : pathCreate.currentScreenPoint;
+        const targetZoneId = resolvePathDropTarget(point, pathCreate.sourceZoneId, "create");
 
         const createdPath = createPathFromOutputAnchorDrag({
           model: latestRef.current.model,
           layoutModel: latestRef.current.layoutModel,
           frame: latestRef.current.frame,
           sourceZoneId: pathCreate.sourceZoneId,
-          dropWorldPoint: screenPointToWorldPoint(
-            pathCreate.currentScreenPoint,
-            latestRef.current.camera
-          ),
+          dropWorldPoint: screenPointToWorldPoint(point, latestRef.current.camera),
           targetZoneId,
           gridSnap: latestRef.current.gridSnap,
           canConnect: safeCanConnectPath,
@@ -2661,6 +2711,7 @@ export function ZoneMoveEditorOverlay(props: {
         !pathCreate.hasMoved &&
         event?.type === "pointerup" &&
         pathCreateTrigger !== "drag" &&
+        !latestRef.current.resolvePathCreateButtons &&
         latestRef.current.frame &&
         latestRef.current.permissions.createPath
       ) {
@@ -2674,6 +2725,7 @@ export function ZoneMoveEditorOverlay(props: {
               zoneId: pathCreate.sourceZoneId,
               kind: "outlet",
               resolveZoneShape: latestRef.current.resolveZoneShape,
+              connectionPortShape: latestRef.current.connectionPortShape,
             }) ?? null;
           const overlayBounds = overlayRef.current?.getBoundingClientRect();
           const anchorClientRect =
@@ -2704,34 +2756,27 @@ export function ZoneMoveEditorOverlay(props: {
       ) {
         let workingModel = latestRef.current.model;
         let workingLayoutModel = latestRef.current.layoutModel;
-        let targetZoneId = resolveInputAnchorTargetZoneId({
-          model: workingModel,
-          frame: latestRef.current.frame,
-          camera: latestRef.current.camera,
-          point: pathRetarget.currentScreenPoint,
-          canConnect: buildHoverCanConnect(
-            pathRetarget.sourceZoneId,
-            "retarget",
-            pathRetarget.pathId
-          ),
-          resolveZoneShape: latestRef.current.resolveZoneShape,
-          sourceZoneId: pathRetarget.sourceZoneId,
-        });
+        const point = event
+          ? toCanvasScreenPoint(overlayRef.current, event.clientX, event.clientY)
+          : pathRetarget.currentScreenPoint;
+        let targetZoneId = resolvePathDropTarget(
+          point,
+          pathRetarget.sourceZoneId,
+          "retarget",
+          pathRetarget.pathId
+        );
 
         if (
           targetZoneId === null &&
           latestRef.current.onPathDropOnEmptySpace &&
           latestRef.current.permissions.createZone
         ) {
-          const dropWorldPoint = screenPointToWorldPoint(
-            pathRetarget.currentScreenPoint,
-            latestRef.current.camera
-          );
+          const dropWorldPoint = screenPointToWorldPoint(point, latestRef.current.camera);
           const created = latestRef.current.onPathDropOnEmptySpace({
             sourceZoneId: pathRetarget.sourceZoneId,
             pathId: pathRetarget.pathId,
             worldPoint: dropWorldPoint,
-            screenPoint: pathRetarget.currentScreenPoint,
+            screenPoint: point,
             model: workingModel,
             layoutModel: workingLayoutModel,
           });
@@ -2780,6 +2825,7 @@ export function ZoneMoveEditorOverlay(props: {
               frame: latestRef.current.frame,
               camera: latestRef.current.camera,
               pathId: pathRetarget.pathId,
+              connectionPortShape: latestRef.current.connectionPortShape,
             }) ?? null;
           const overlayBounds = overlayRef.current?.getBoundingClientRect();
           const anchorClientRect =
@@ -3273,19 +3319,12 @@ export function ZoneMoveEditorOverlay(props: {
         pathRetargetRef.current = nextState;
         setRetargetingPath(nextState);
         setRetargetPathTargetZoneId(
-          resolveInputAnchorTargetZoneId({
-            model: latestRef.current.model,
-            frame: latestRef.current.frame,
-            camera: latestRef.current.camera,
-            point: currentScreenPoint,
-            canConnect: buildHoverCanConnect(
-              pathRetarget.sourceZoneId,
-              "retarget",
-              pathRetarget.pathId
-            ),
-            resolveZoneShape: latestRef.current.resolveZoneShape,
-            sourceZoneId: pathRetarget.sourceZoneId,
-          })
+          resolvePathDropTarget(
+            currentScreenPoint,
+            pathRetarget.sourceZoneId,
+            "retarget",
+            pathRetarget.pathId
+          )
         );
         return;
       }
@@ -3325,15 +3364,7 @@ export function ZoneMoveEditorOverlay(props: {
 
       setCreatingPath(nextState);
       setPathCreateTargetZoneId(
-        resolveInputAnchorTargetZoneId({
-          model: latestRef.current.model,
-          frame: latestRef.current.frame,
-          camera: latestRef.current.camera,
-          point: currentScreenPoint,
-          canConnect: buildHoverCanConnect(pathCreate.sourceZoneId, "create"),
-          resolveZoneShape: latestRef.current.resolveZoneShape,
-          sourceZoneId: pathCreate.sourceZoneId,
-        })
+        resolvePathDropTarget(currentScreenPoint, pathCreate.sourceZoneId, "create")
       );
     };
 
@@ -4054,6 +4085,7 @@ export function ZoneMoveEditorOverlay(props: {
           zoneId: creatingPath.sourceZoneId,
           kind: "outlet",
           resolveZoneShape,
+          connectionPortShape,
         })
       : undefined;
   const pathCreateTargetAnchorRect =
@@ -4072,6 +4104,7 @@ export function ZoneMoveEditorOverlay(props: {
             ? "outlet"
             : "inlet",
           resolveZoneShape,
+          connectionPortShape,
         })
       : undefined;
   const pathRetargetSourceAnchorRect =
@@ -4080,6 +4113,7 @@ export function ZoneMoveEditorOverlay(props: {
           frame,
           camera,
           pathId: retargetingPath.pathId,
+          connectionPortShape,
         })
       : undefined;
   const pathRetargetTargetAnchorRect =
@@ -4096,8 +4130,15 @@ export function ZoneMoveEditorOverlay(props: {
             ? "outlet"
             : "inlet",
           resolveZoneShape,
+          connectionPortShape,
         })
       : undefined;
+  const pathCreateEndPoint = circlePorts && pathCreateTargetAnchorRect
+    ? getRectCenter(pathCreateTargetAnchorRect)
+    : creatingPath?.currentScreenPoint;
+  const pathRetargetEndPoint = circlePorts && pathRetargetTargetAnchorRect
+    ? getRectCenter(pathRetargetTargetAnchorRect)
+    : retargetingPath?.currentScreenPoint;
 
   // 정렬/분배는 두 그룹으로 나뉘므로(각각 ToolbarGroup) 버튼 렌더를 헬퍼로 공유한다.
   const renderZoneSelectionButton = (command: string) => (
@@ -4436,7 +4477,7 @@ export function ZoneMoveEditorOverlay(props: {
           />
         ) : null}
 
-        {creatingPath && pathCreateSourceAnchorRect ? (
+        {pathCreateEndPoint && pathCreateSourceAnchorRect ? (
           <svg
             width="100%"
             height="100%"
@@ -4448,10 +4489,10 @@ export function ZoneMoveEditorOverlay(props: {
             }}
           >
             <line
-              x1={pathCreateSourceAnchorRect.x + pathCreateSourceAnchorRect.width}
+              x1={pathCreateSourceAnchorRect.x + pathCreateSourceAnchorRect.width * (circlePorts ? 0.5 : 1)}
               y1={pathCreateSourceAnchorRect.y + pathCreateSourceAnchorRect.height / 2}
-              x2={creatingPath.currentScreenPoint.x}
-              y2={creatingPath.currentScreenPoint.y}
+              x2={pathCreateEndPoint.x}
+              y2={pathCreateEndPoint.y}
               stroke={
                 pathCreateTargetZoneId
                   ? resolvedEditorTheme.overlay.guide.validStroke
@@ -4469,7 +4510,7 @@ export function ZoneMoveEditorOverlay(props: {
           </svg>
         ) : null}
 
-        {retargetingPath && pathRetargetSourceAnchorRect ? (
+        {pathRetargetEndPoint && pathRetargetSourceAnchorRect ? (
           <svg
             width="100%"
             height="100%"
@@ -4481,10 +4522,10 @@ export function ZoneMoveEditorOverlay(props: {
             }}
           >
             <line
-              x1={pathRetargetSourceAnchorRect.x + pathRetargetSourceAnchorRect.width}
+              x1={pathRetargetSourceAnchorRect.x + pathRetargetSourceAnchorRect.width * (circlePorts ? 0.5 : 1)}
               y1={pathRetargetSourceAnchorRect.y + pathRetargetSourceAnchorRect.height / 2}
-              x2={retargetingPath.currentScreenPoint.x}
-              y2={retargetingPath.currentScreenPoint.y}
+              x2={pathRetargetEndPoint.x}
+              y2={pathRetargetEndPoint.y}
               stroke={
                 retargetPathTargetZoneId
                   ? resolvedEditorTheme.overlay.guide.validStroke
@@ -5257,6 +5298,7 @@ export function ZoneMoveEditorOverlay(props: {
                 ? "outlet"
                 : "inlet",
             resolveZoneShape,
+            connectionPortShape,
           });
           if (!rect) return null;
           return (
@@ -5480,11 +5522,15 @@ export function ZoneMoveEditorOverlay(props: {
                   zoneId: target.zoneId,
                   kind: "outlet",
                   resolveZoneShape,
+                  connectionPortShape,
                 })
               : undefined;
           const sourceAnchorLocalRect =
             sourceAnchorScreenRect && target.kind === "zone"
-              ? toLocalRect(target.rect, sourceAnchorScreenRect)
+              ? toLocalRect(
+                  target.rect,
+                  circlePorts ? expandPortHandleRect(sourceAnchorScreenRect) : sourceAnchorScreenRect
+                )
               : undefined;
           // canCreatePath — "이 존에서 패스를 뽑아낼 수 있는가" 사전 판정.
           // false 면 outlet 앵커가 통째로 비활성(배지·드래그·클릭 모두). throw 는 false.
@@ -5505,6 +5551,22 @@ export function ZoneMoveEditorOverlay(props: {
                   }
                 })()
               : false;
+          const pathCreateButtons =
+            target.kind === "zone" &&
+            zone &&
+            sourceAnchorScreenRect &&
+            canCreatePathFromZone &&
+            editor.onPathCreateRequest &&
+            !isEditingZone &&
+            !draggingTarget &&
+            !creatingPath &&
+            !retargetingPath
+              ? editor.resolvePathCreateButtons?.({
+                  sourceZoneId: target.zoneId,
+                  sourceZone: zone,
+                  model,
+                })
+              : undefined;
           const pathLabelRect =
             target.kind === "path"
               ? frame.pipeline.componentLayout.pathsById[target.pathId]?.slots.label
@@ -5522,11 +5584,15 @@ export function ZoneMoveEditorOverlay(props: {
                   frame,
                   camera,
                   pathId: target.pathId,
+                  connectionPortShape,
                 })
               : undefined;
           const pathOutputAnchorLocalRect =
             pathOutputAnchorScreenRect && target.kind === "path"
-              ? toLocalRect(target.rect, pathOutputAnchorScreenRect)
+              ? toLocalRect(
+                  target.rect,
+                  circlePorts ? expandPortHandleRect(pathOutputAnchorScreenRect) : pathOutputAnchorScreenRect
+                )
               : undefined;
           const cornerResizeHandleRect = getCornerResizeHandleRect(target.rect);
           const deleteButtonPosition = resolveDeleteButtonPosition(target);
@@ -5560,6 +5626,7 @@ export function ZoneMoveEditorOverlay(props: {
           // 기본 트리거("drag")에선 기존처럼 투명 히트 영역만 남는다.
           const shouldShowCreateAnchorBadge =
             canCreatePathFromZone &&
+            !editor.resolvePathCreateButtons &&
             (pathCreateClickEnabled || !!editor.renderZoneOutletAnchor) &&
             !creatingPath &&
             !retargetingPath &&
@@ -5882,6 +5949,7 @@ export function ZoneMoveEditorOverlay(props: {
             >
               {sourceAnchorLocalRect &&
               target.kind === "zone" &&
+              (pathCreateDragEnabled || pathCreateClickEnabled) &&
               canCreatePathFromZone ? (
                 <button
                   type="button"
@@ -5979,6 +6047,58 @@ export function ZoneMoveEditorOverlay(props: {
                 </button>
               ) : null}
 
+              {target.kind === "zone" && zone && pathCreateButtons?.map((button) => (
+                <button
+                  key={button.id}
+                  type="button"
+                  aria-label={button.ariaLabel}
+                  title={button.ariaLabel}
+                  onPointerDown={(event) => event.stopPropagation()}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    cancelLongPress();
+                    setDeleteArmedTargetKey(null);
+                    setDeleteConfirmState(null);
+                    setSelectedTargetKey(target.key);
+                    setHoveredTargetKey(target.key);
+                    const { x, y, width, height } = event.currentTarget.getBoundingClientRect();
+                    const origin = toCanvasScreenPoint(overlayRef.current, x, y);
+                    editor.onPathCreateRequest?.({
+                      buttonId: button.id,
+                      sourceZoneId: target.zoneId,
+                      sourceZone: zone,
+                      anchorScreenRect: { ...origin, width, height },
+                      anchorClientRect: { x, y, width, height },
+                      model,
+                      layoutModel,
+                      frame,
+                    });
+                  }}
+                  style={{
+                    position: "absolute",
+                    ...(button.placement === "right"
+                      ? { right: -30, top: "50%", transform: "translateY(-50%)" }
+                      : { left: "50%", bottom: -30, transform: "translateX(-50%)" }),
+                    width: 22,
+                    height: 22,
+                    padding: 0,
+                    borderRadius: 999,
+                    border: resolvedEditorTheme.overlay.handles.createPath.border,
+                    background: resolvedEditorTheme.overlay.handles.createPath.background,
+                    boxShadow: resolvedEditorTheme.overlay.handles.createPath.shadow,
+                    color: resolvedEditorTheme.overlay.handles.createPath.color,
+                    fontSize: 15,
+                    fontWeight: 700,
+                    lineHeight: 1,
+                    cursor: "pointer",
+                    pointerEvents: "auto",
+                    touchAction: "manipulation",
+                  }}
+                >
+                  <span aria-hidden="true">+</span>
+                </button>
+              ))}
+
               {shouldShowPathRetargetHandle ? (
                 <button
                   type="button"
@@ -6028,16 +6148,18 @@ export function ZoneMoveEditorOverlay(props: {
                     top: `${pathOutputAnchorLocalRect?.y ?? 0}px`,
                     width: `${pathOutputAnchorLocalRect?.width ?? 0}px`,
                     height: `${pathOutputAnchorLocalRect?.height ?? 0}px`,
-                    border: resolvedEditorTheme.overlay.handles.connect.border,
+                    border: circlePorts ? 0 : resolvedEditorTheme.overlay.handles.connect.border,
                     borderRadius: 999,
-                    background: resolvedEditorTheme.overlay.handles.connect.background,
-                    boxShadow: resolvedEditorTheme.overlay.handles.connect.shadow,
+                    background: circlePorts
+                      ? "transparent"
+                      : resolvedEditorTheme.overlay.handles.connect.background,
+                    boxShadow: circlePorts ? undefined : resolvedEditorTheme.overlay.handles.connect.shadow,
                     cursor: "crosshair",
                     pointerEvents: "auto",
                     touchAction: "none",
                   }}
                 >
-                  <span
+                  {(!circlePorts || editor.renderPathOutputAnchor) && <span
                     style={{
                       position: "absolute",
                       inset: 0,
@@ -6055,9 +6177,10 @@ export function ZoneMoveEditorOverlay(props: {
                         path: pathVisual.path,
                         sourceZoneId: pathVisual.sourceZoneId,
                       })) ??
-                      resolvedEditorTheme.overlay.handles.connect.glyph ??
-                      "→"}
-                  </span>
+                      (circlePorts
+                        ? null
+                        : resolvedEditorTheme.overlay.handles.connect.glyph ?? "→")}
+                  </span>}
                 </button>
               ) : null}
 

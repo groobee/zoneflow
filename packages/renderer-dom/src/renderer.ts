@@ -138,6 +138,7 @@ export function createRenderer(): ZoneflowRenderer {
 
         zoneComponentRenderers,
         pathComponentRenderers,
+        connectionPortShape,
         resolveZoneShape,
         resolveZoneColor,
         resolveZoneStyle,
@@ -228,6 +229,7 @@ export function createRenderer(): ZoneflowRenderer {
         pipeline,
         zoneComponentRenderers,
         pathComponentRenderers,
+        connectionPortShape,
         resolveZoneShape,
         resolveZoneColor,
         resolveZoneStyle,

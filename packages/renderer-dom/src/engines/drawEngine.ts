@@ -15,7 +15,11 @@ import type {
   ZoneRendererContext,
   ZoneVisualNode,
 } from "../types.js";
-import { resolveZoneAnchorRect } from "../anchors.js";
+import {
+  resolveCirclePortRect,
+  resolveZoneAnchorRect,
+  type ZoneAnchorKind,
+} from "../anchors.js";
 import { normalizeZoneShape, type ZoneAnchorRenderMode } from "../zoneShape.js";
 import {
   getEffectiveZoneSlot,
@@ -23,6 +27,7 @@ import {
   isDescendantZone,
   isZoneInputEnabled,
   isZoneOutputEnabled,
+  type Point,
 } from "@zoneflow/core";
 import {
   appendEdgeFlowStyle,
@@ -918,9 +923,33 @@ function drawDanglingEndMarker(params: {
   owner.appendChild(group);
 }
 
-// Depth for clipped shapes: box-shadow is cut away by clip-path, so a
-// polygon-following drop-shadow filter is used instead. Tuned to match the
-// zone surface box-shadow tokens (rgba(15, 23, 42, …)).
+function drawCirclePort(params: {
+  owner: HTMLElement;
+  ownerRect: Rect;
+  point: Point;
+  kind: ZoneAnchorKind;
+  background: string;
+  borderColor: string;
+}) {
+  const { owner, ownerRect, point, kind, background, borderColor } = params;
+  const rect = toLocalRect(ownerRect, resolveCirclePortRect(point));
+  const port = document.createElement("div");
+  port.dataset.zoneflowPort = kind;
+  applyStyles(port, {
+    position: "absolute",
+    left: `${rect.x}px`,
+    top: `${rect.y}px`,
+    width: `${rect.width}px`,
+    height: `${rect.height}px`,
+    borderRadius: "50%",
+    background,
+    border: `1.5px solid ${borderColor}`,
+    boxSizing: "border-box",
+    pointerEvents: "none",
+  });
+  owner.appendChild(port);
+}
+
 function drawZoneAnchors(params: {
   owner: HTMLElement;
   zone: ZoneVisualNode;
@@ -958,7 +987,8 @@ function drawZoneAnchors(params: {
   // 내부 탈출 합류 마커 — 자식(후손) 존의 패스가 이 컨테이너를 target 으로
   // 삼으면, 그 엣지들은 아웃렛 "안쪽 면"에서 만난다(graphLayoutEngine 라우팅).
   // 만나는 지점에 작은 exit 원을 그려 합류점을 읽게 한다.
-  if (hasInternalExit) {
+  const circlePorts = input.connectionPortShape === "circle";
+  if (hasInternalExit && !circlePorts) {
     const markerSize = 16;
     const marker = document.createElement("div");
     marker.textContent = "→";
@@ -1020,6 +1050,21 @@ function drawZoneAnchors(params: {
       pointerEvents: "none",
     });
     owner.appendChild(marker);
+  }
+
+  if (circlePorts) {
+    for (const kind of ["inlet", "outlet"] as const) {
+      if (!shouldRenderAnchor(kind)) continue;
+      drawCirclePort({
+        owner,
+        ownerRect: zone.rect,
+        point: zone.anchors[kind].point,
+        kind,
+        background: input.theme.surface.anchor.background,
+        borderColor: zoneBorderColor,
+      });
+    }
+    return;
   }
 
   // Vertex mode: a compact dot centered on the left/right edge midpoint,
@@ -1680,6 +1725,22 @@ export const domDrawEngine: DrawEngine = {
           rect: pathVisual.rect,
           context: overlayContext,
         });
+      }
+
+      if (input.connectionPortShape === "circle") {
+        const borderColor = input.resolvePathColor?.(pathVisual.path) ?? theme.pathEdge;
+        for (const kind of ["inlet", "outlet"] as const) {
+          const point = pathVisual[kind];
+          if (!point) continue;
+          drawCirclePort({
+            owner: pathEl,
+            ownerRect: pathVisual.rect,
+            point,
+            kind,
+            background: theme.surface.anchor.background,
+            borderColor,
+          });
+        }
       }
 
       pathLayer.appendChild(pathEl);

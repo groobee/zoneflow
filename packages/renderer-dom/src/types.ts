@@ -1,3 +1,4 @@
+import type { ConnectionPortShape } from "./anchors.js";
 import type {
   AnchorRect,
   Path,
@@ -654,6 +655,7 @@ export type RendererDrawInput = {
   pipeline: RenderPipelineResult;
   zoneComponentRenderers?: ZoneComponentRendererMap;
   pathComponentRenderers?: PathComponentRendererMap;
+  connectionPortShape?: ConnectionPortShape;
   resolveZoneShape?: ResolveZoneShape;
   resolveZoneColor?: ResolveZoneColor;
   resolveZoneStyle?: ResolveZoneStyle;
@@ -769,6 +771,8 @@ export type RendererInput = {
 
   zoneComponentRenderers?: ZoneComponentRendererMap;
   pathComponentRenderers?: PathComponentRendererMap;
+  /** Use compact circles centered on zone and path connection points. */
+  connectionPortShape?: ConnectionPortShape;
   resolveZoneShape?: ResolveZoneShape;
   resolveZoneColor?: ResolveZoneColor;
   resolveZoneStyle?: ResolveZoneStyle;

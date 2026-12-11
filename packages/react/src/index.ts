@@ -24,6 +24,7 @@ export type {
   BackgroundRenderer,
   CameraState,
   ComponentLayoutEngine,
+  ConnectionPortShape,
   DensityEngine,
   DrawEngine,
   GraphLayoutEngine,

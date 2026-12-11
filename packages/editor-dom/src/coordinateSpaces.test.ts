@@ -262,12 +262,13 @@ describe("exit to an ancestor ignores the ancestor's own inputDisabled", () => {
   });
   const frame = frameOf(model, layoutModel);
 
-  it("hover, create and retarget agree", () => {
+  it.each(["default", "circle"] as const)("hover, create and retarget agree with %s ports", (connectionPortShape) => {
     const outlet = resolveZoneAnchorScreenRect({
       frame,
       camera: CAMERA,
       zoneId: "C",
       kind: "outlet",
+      connectionPortShape,
     })!;
     const point = {
       x: outlet.x + outlet.width / 2,
@@ -280,8 +281,21 @@ describe("exit to an ancestor ignores the ancestor's own inputDisabled", () => {
       camera: CAMERA,
       point,
       sourceZoneId: "K",
+      connectionPortShape,
+      inputPortSnapPaddingY: 16,
     });
     expect(hovered).toBe("C");
+
+    const belowExit = { x: point.x, y: outlet.y + outlet.height + 8 };
+    expect(resolveInputAnchorTargetZoneId({
+      model,
+      frame,
+      camera: CAMERA,
+      sourceZoneId: "K",
+      connectionPortShape,
+      inputPortSnapPaddingY: 16,
+      point: belowExit,
+    })).toBeNull();
 
     const created = createPathFromOutputAnchorDrag({
       model,
@@ -300,6 +314,74 @@ describe("exit to an ancestor ignores the ancestor's own inputDisabled", () => {
       targetZoneId: "C",
     });
     expect(retargeted?.zonesById.K.pathsById.p1.target?.zoneId).toBe("C");
+  });
+});
+
+describe("circle input ports", () => {
+  const model = modelOf([
+    zone("source"),
+    zone("lower"),
+    zone("upper"),
+    zone("locked", { inputDisabled: true }),
+  ]);
+  const layoutModel = layoutOf({
+    source: { x: 0, y: 0, width: 70, height: 40 },
+    lower: { x: 200, y: 31, width: 100, height: 44 },
+    upper: { x: 200, y: 10, width: 100, height: 44 },
+    locked: { x: 200, y: 75, width: 100, height: 44 },
+  });
+  const frame = frameOf(model, layoutModel);
+
+  it.each([0.25, 1, 3])("adds fixed screen padding above and below at zoom %s", (zoom) => {
+    const camera = { x: 17, y: -31, zoom };
+    const circle = resolveZoneAnchorScreenRect({
+      frame, camera, zoneId: "upper", kind: "inlet", connectionPortShape: "circle",
+    })!;
+    const inlet = frame.pipeline.graphLayout.zonesById["upper"].anchors.inlet.point;
+    const x = camera.x + inlet.x * zoom;
+    const y = camera.y + inlet.y * zoom;
+    const base = {
+      model, frame, camera, sourceZoneId: "source", connectionPortShape: "circle",
+      canConnect: (zoneId: string) => zoneId === "upper",
+    } as const;
+
+    expect(circle).toEqual({ x: x - 5 * zoom, y: y - 5 * zoom, width: 10 * zoom, height: 10 * zoom });
+    expect(resolveInputAnchorTargetZoneId({ ...base, point: { x, y } })).toBe("upper");
+    for (const direction of [-1, 1]) {
+      const inside = { x, y: y + direction * (circle.height / 2 + 15) };
+      const outside = { x, y: y + direction * (circle.height / 2 + 17) };
+      expect(resolveInputAnchorTargetZoneId({ ...base, point: inside })).toBeNull();
+      expect(resolveInputAnchorTargetZoneId({ ...base, point: inside, inputPortSnapPaddingY: 16 })).toBe("upper");
+      expect(resolveInputAnchorTargetZoneId({ ...base, point: outside, inputPortSnapPaddingY: 16 })).toBeNull();
+    }
+  });
+
+  it("chooses the nearest eligible port when snap ranges overlap", () => {
+    const base = {
+      model, frame, camera: CAMERA, sourceZoneId: "source",
+      connectionPortShape: "circle", inputPortSnapPaddingY: 16,
+    } as const;
+
+    expect(resolveInputAnchorTargetZoneId({ ...base, point: { x: 200, y: 41 } })).toBe("upper");
+    expect(resolveInputAnchorTargetZoneId({ ...base, point: { x: 200, y: 44 } })).toBe("lower");
+    expect(resolveInputAnchorTargetZoneId({ ...base, point: { x: 200, y: 32 } })).toBe("upper");
+    expect(resolveInputAnchorTargetZoneId({
+      ...base, point: { x: 200, y: 44 }, canConnect: (id) => id !== "lower",
+    })).toBe("upper");
+    expect(resolveInputAnchorTargetZoneId({ ...base, point: { x: 200, y: 97 } })).toBeNull();
+    expect(resolveInputAnchorTargetZoneId({ ...base, point: { x: 222, y: 32 } })).toBeNull();
+    expect(resolveInputAnchorTargetZoneId({ ...base, point: { x: 0, y: 20 } })).toBeNull();
+  });
+
+  it("keeps the smaller eligible inset first for unconfigured edge ports", () => {
+    const model = modelOf([zone("big"), zone("small")]);
+    const layoutModel = layoutOf({
+      big: { x: 200, y: 0, width: 100, height: 100 },
+      small: { x: 200, y: 25, width: 100, height: 40 },
+    });
+    expect(resolveInputAnchorTargetZoneId({
+      model, frame: frameOf(model, layoutModel), camera: CAMERA, point: { x: 200, y: 50 },
+    })).toBe("small");
   });
 });
 

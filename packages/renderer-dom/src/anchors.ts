@@ -2,6 +2,9 @@ import type { AnchorRect, Point } from "@zoneflow/core";
 import type { Rect } from "./types.js";
 
 export type ZoneAnchorKind = "inlet" | "outlet";
+export type ConnectionPortShape = "default" | "circle";
+
+const CIRCLE_PORT_DIAMETER = 10;
 
 type AnchorGeometry = {
   point: Point;
@@ -10,6 +13,15 @@ type AnchorGeometry = {
 
 const DEFAULT_ANCHOR_WIDTH = 24;
 const DEFAULT_ANCHOR_ATTACH_DEPTH = 10;
+
+export function resolveCirclePortRect(point: Point): Rect {
+  return {
+    x: point.x - CIRCLE_PORT_DIAMETER / 2,
+    y: point.y - CIRCLE_PORT_DIAMETER / 2,
+    width: CIRCLE_PORT_DIAMETER,
+    height: CIRCLE_PORT_DIAMETER,
+  };
+}
 
 export function resolveZoneAnchorRect(params: {
   zoneRect: Rect;

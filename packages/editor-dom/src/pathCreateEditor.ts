@@ -18,7 +18,9 @@ import {
 } from "@zoneflow/core";
 import {
   normalizeZoneShape,
+  resolveCirclePortRect,
   type CameraState,
+  type ConnectionPortShape,
   type Rect,
   type RendererFrame,
   type ResolveZoneShape,
@@ -118,6 +120,7 @@ const DEFAULT_ANCHOR_ATTACH_DEPTH = 10;
 // Square hit area for vertex-mode anchors (circle/diamond/…), centered on the
 // shape's left/right vertex to match the vertex dot drawn by the renderer.
 const VERTEX_ANCHOR_HIT_SIZE = 28;
+const MIN_CIRCLE_INPUT_HIT_WIDTH = 16;
 // 출력 앵커 핸들은 정사각형(= 완전한 원). 라벨 높이에 비례시키지 않고 고정 크기를 써서
 // 존 연결 앵커(vertex 모드 dot, drawEngine 의 14px)와 비슷한 크기로 맞춘다. 단, 작은
 // 라벨에선 안에 들어가도록 줄인다.
@@ -235,6 +238,7 @@ export function resolveZoneAnchorScreenRect(params: {
   zoneId: ZoneId;
   kind: "inlet" | "outlet";
   resolveZoneShape?: ResolveZoneShape;
+  connectionPortShape?: ConnectionPortShape;
 }): Rect | undefined {
   const { frame, camera, zoneId, kind, resolveZoneShape } = params;
   const zoneVisual = frame.pipeline.graphLayout.zonesById[zoneId];
@@ -246,6 +250,13 @@ export function resolveZoneAnchorScreenRect(params: {
     return undefined;
   }
   if (kind === "outlet" && !isZoneOutputEnabled(zoneVisual.zone)) return undefined;
+
+  if (params.connectionPortShape === "circle") {
+    return projectWorldRectToScreenRect(
+      resolveCirclePortRect(zoneVisual.anchors[kind].point),
+      camera
+    );
+  }
 
   const density = frame.pipeline.density.zoneDensityById[zoneId] ?? "far";
   const mode = normalizeZoneShape(
@@ -269,6 +280,9 @@ export function resolveInputAnchorTargetZoneId(params: {
   excludeZoneIds?: ZoneId[];
   canConnect?: (targetZoneId: ZoneId) => boolean;
   resolveZoneShape?: ResolveZoneShape;
+  connectionPortShape?: ConnectionPortShape;
+  /** Extra range above and below the inlet, in screen CSS pixels. */
+  inputPortSnapPaddingY?: number;
   /**
    * 패스가 출발하는 존. 지정하면 그 존의 **조상 컨테이너**도 target 후보가
    * 된다 — 단 히트 영역이 인렛이 아니라 **아웃렛(탈출 합류, exit)** 쪽이다.
@@ -286,13 +300,21 @@ export function resolveInputAnchorTargetZoneId(params: {
     excludeZoneIds,
     canConnect,
     resolveZoneShape,
+    connectionPortShape,
+    inputPortSnapPaddingY = 0,
     sourceZoneId,
   } = params;
   const excluded = new Set(excludeZoneIds ?? []);
+  const circlePorts = connectionPortShape === "circle";
+  const paddingY = Number.isFinite(inputPortSnapPaddingY)
+    ? Math.max(inputPortSnapPaddingY, 0)
+    : 0;
   let bestZoneId: ZoneId | null = null;
-  let bestArea = Number.POSITIVE_INFINITY;
+  let bestInPadding = true;
+  let bestScore = Number.POSITIVE_INFINITY;
 
   for (const zoneVisual of typedValues(frame.pipeline.graphLayout.zonesById)) {
+    if (zoneVisual.zoneId === sourceZoneId) continue;
     if (excluded.has(zoneVisual.zoneId)) continue;
     if (!model.zonesById[zoneVisual.zoneId]) continue;
 
@@ -314,14 +336,39 @@ export function resolveInputAnchorTargetZoneId(params: {
       zoneId: zoneVisual.zoneId,
       kind: isAncestorOfSource ? "outlet" : "inlet",
       resolveZoneShape,
+      connectionPortShape,
     });
-    if (!rect || !containsPoint(rect, point)) continue;
+    if (!rect) continue;
+
+    const centerX = rect.x + rect.width / 2;
+    const hitWidth = Math.max(rect.width, MIN_CIRCLE_INPUT_HIT_WIDTH);
+    const hitRect = circlePorts
+      ? { ...rect, x: centerX - hitWidth / 2, width: hitWidth }
+      : rect;
+    const inPadding = !containsPoint(hitRect, point);
+    // An ancestor's outlet is an exit, so inlet padding does not enlarge it.
+    if (inPadding && (
+      isAncestorOfSource ||
+      !containsPoint({
+        ...hitRect,
+        y: hitRect.y - paddingY,
+        height: hitRect.height + paddingY * 2,
+      }, point)
+    )) continue;
     if (canConnect && !canConnect(zoneVisual.zoneId)) continue;
 
-    const area = getRectArea(rect);
-    if (area < bestArea) {
+    // A direct hit beats a padded hit. Legacy anchors keep smallest-area
+    // precedence. For circles, the closest shown port wins where padding overlaps.
+    const score = circlePorts
+      ? (point.x - centerX) ** 2 + (point.y - (rect.y + rect.height / 2)) ** 2
+      : getRectArea(rect);
+    if (
+      (bestInPadding && !inPadding) ||
+      (bestInPadding === inPadding && score < bestScore)
+    ) {
       bestZoneId = zoneVisual.zoneId;
-      bestArea = area;
+      bestInPadding = inPadding;
+      bestScore = score;
     }
   }
 
@@ -332,6 +379,7 @@ export function resolvePathOutputAnchorScreenRect(params: {
   frame: RendererFrame;
   camera: CameraState;
   pathId: PathId;
+  connectionPortShape?: ConnectionPortShape;
 }): Rect | undefined {
   const { frame, camera, pathId } = params;
   const pathVisual = frame.pipeline.graphLayout.pathsById[pathId];
@@ -341,6 +389,9 @@ export function resolvePathOutputAnchorScreenRect(params: {
     x: pathVisual.rect.x + pathVisual.rect.width,
     y: pathVisual.rect.y + pathVisual.rect.height / 2,
   };
+  if (params.connectionPortShape === "circle") {
+    return projectWorldRectToScreenRect(resolveCirclePortRect(outlet), camera);
+  }
   // 완전한 원이 되도록 정사각형 핸들(borderRadius:999 + w===h). 고정 크기를 써서 존 연결
   // 앵커와 비슷한 크기로 맞추되, 라벨이 작으면 안에 들어가게 줄인다. outlet 점을 중심에 둔다.
   const size = Math.min(

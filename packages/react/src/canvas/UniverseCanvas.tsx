@@ -13,6 +13,7 @@ import {
   type BackgroundRenderer,
   type CameraState,
   type ComponentLayoutEngine,
+  type ConnectionPortShape,
   createRenderer,
   type DensityEngine,
   type DrawEngine,
@@ -86,6 +87,8 @@ export type UniverseCanvasProps = {
 
   zoneComponentRenderers?: ZoneComponentRendererMap;
   pathComponentRenderers?: PathComponentRendererMap;
+  /** Draw small circles at zone and path connection points. */
+  connectionPortShape?: ConnectionPortShape;
   resolveZoneShape?: ResolveZoneShape;
   resolveZoneColor?: ResolveZoneColor;
   resolveZoneStyle?: ResolveZoneStyle;
@@ -205,6 +208,7 @@ export const UniverseCanvas = forwardRef<UniverseCanvasHandle, UniverseCanvasPro
 
     zoneComponentRenderers,
     pathComponentRenderers,
+    connectionPortShape,
     resolveZoneShape,
     resolveZoneColor,
     resolveZoneStyle,
@@ -497,6 +501,7 @@ export const UniverseCanvas = forwardRef<UniverseCanvasHandle, UniverseCanvasPro
 
       zoneComponentRenderers: effectiveZoneComponentRenderers,
       pathComponentRenderers: effectivePathComponentRenderers,
+      connectionPortShape,
       resolveZoneShape,
       resolveZoneColor,
       resolveZoneStyle,
@@ -545,6 +550,7 @@ export const UniverseCanvas = forwardRef<UniverseCanvasHandle, UniverseCanvasPro
     drawEngine,
     effectiveZoneComponentRenderers,
     effectivePathComponentRenderers,
+    connectionPortShape,
     resolveZoneShape,
     resolveZoneColor,
     resolveZoneStyle,
@@ -636,6 +642,7 @@ export const UniverseCanvas = forwardRef<UniverseCanvasHandle, UniverseCanvasPro
         zoneComponents={zoneComponents}
         pathComponents={pathComponents}
         editor={zoneMoveEditor}
+        connectionPortShape={connectionPortShape}
         resolveZoneShape={resolveZoneShape}
         resolvePathStyle={resolvePathStyle}
         onExclusionStateChange={setExclusionState}
