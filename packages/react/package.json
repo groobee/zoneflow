@@ -1,6 +1,6 @@
 {
   "name": "@zoneflow/react",
-  "version": "0.3.3",
+  "version": "0.3.4",
   "license": "MIT",
   "description": "React renderer and editor components for Zoneflow.",
   "type": "module",
