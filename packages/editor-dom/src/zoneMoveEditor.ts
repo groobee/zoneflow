@@ -282,7 +282,9 @@ export function getMoveEditorTargets(params: {
     }
 
     const rect = projectWorldRectToScreenRect(pathVisual.rect, camera);
-    if (rect.width < minVisibleSize || rect.height < minVisibleSize) {
+    const sourceRow = pathVisual.display === "source-row";
+    const minPathHeight = sourceRow ? options?.minVisibleSize ?? 8 : minVisibleSize;
+    if (rect.width < minVisibleSize || rect.height < minPathHeight) {
       continue;
     }
 
@@ -292,6 +294,7 @@ export function getMoveEditorTargets(params: {
       pathId: pathVisual.pathId,
       label: pathVisual.path.name,
       rect,
+      sourceRow,
       zOrder: layoutModel?.pathLayoutsById[pathVisual.pathId]?.zOrder ?? index,
     });
   }

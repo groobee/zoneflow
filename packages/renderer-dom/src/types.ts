@@ -63,6 +63,8 @@ export type ZoneVisualNode = {
   zoneId: ZoneId;
   zone: Zone;
   rect: Rect;
+  /** Height of attached path rows below the zone body, in world units. */
+  pathRowsHeight?: number;
   anchors: {
     inlet: { point: Point; rect?: AnchorRect };
     outlet: { point: Point; rect?: AnchorRect };
@@ -319,8 +321,10 @@ export type ResolvePathStyle = (
  * - `"edge"`: 라벨 노드를 그리지 않고 존→존 **직결선**만 그린다 — "존 실행 후
  *   그냥 다음 존으로" 같은 단순 진행 연결용. 줌아웃 시 density 가 자동으로
  *   하는 edge-only 축약과 같은 렌더 경로를 쓴다.
+ * - `"source-row"`: Fixed row below the source zone. The row outlet starts the
+ *   edge; the row remains selectable and reconnectable even without a target.
  */
-export type PathDisplayMode = "node" | "edge";
+export type PathDisplayMode = "node" | "edge" | "source-row";
 
 export type PathDisplayContext = {
   sourceZone: Zone;

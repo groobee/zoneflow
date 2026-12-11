@@ -16,12 +16,15 @@ import {
 import {
   createPathFromOutputAnchorDrag,
   resolveInputAnchorTargetZoneId,
+  resolvePathOutputAnchorScreenRect,
   resolveZoneAnchorScreenRect,
   retargetPathFromOutputAnchorDrag,
 } from "./pathCreateEditor.js";
+import { resolvePathAtScreenPoint } from "./pathHitTest.js";
 import { resolveZoneDropPlacement } from "./zoneReparent.js";
 import {
   moveEditorTargetByScreenDelta,
+  getMoveEditorTargets,
   resolveMoveEditorDragOrigin,
   resolveMoveEditorObjectSnapGuides,
   snapZonesToCells,
@@ -67,12 +70,14 @@ function layoutOf(
 // A real graph layout (world rects) with everything visible.
 function frameOf(
   model: UniverseModel,
-  layoutModel: UniverseLayoutModel
+  layoutModel: UniverseLayoutModel,
+  resolvePathDisplay?: RenderPipelineInput["resolvePathDisplay"]
 ): RendererFrame {
   const graphLayout = defaultGraphLayoutEngine.compute({
     model,
     layoutModel,
     camera: CAMERA,
+    resolvePathDisplay,
   } as RenderPipelineInput);
   return {
     pipeline: {
@@ -428,5 +433,42 @@ describe("allowReparent: false keeps the drop where it can land", () => {
 
     expect(snapped.zoneLayoutsById.R.x).not.toBe(30);
     expect(held.zoneLayoutsById.R).toEqual(layoutModel.zoneLayoutsById.R);
+  });
+});
+
+describe("attached path row geometry", () => {
+  it.each([0.5, 1, 1.5])("shares the row outlet with edge hit-testing at zoom %s", (zoom) => {
+    const branch = {
+      id: "branch",
+      key: "branch",
+      name: "Branch",
+      target: { universeId: "u1", zoneId: "B" },
+      rule: null,
+    };
+    const model = modelOf([
+      zone("A", { pathIds: [branch.id], pathsById: { [branch.id]: branch } }),
+      zone("B"),
+    ]);
+    const layoutModel = layoutOf({
+      A: { x: 100, y: 100, width: 200, height: 100 },
+      B: { x: 500, y: 166, width: 200, height: 100 },
+    });
+    const frame = frameOf(model, layoutModel, () => "source-row");
+    const camera = { x: 17, y: -23, zoom };
+    const target = getMoveEditorTargets({ model, layoutModel, frame, camera })
+      .find((item) => item.kind === "path" && item.pathId === branch.id);
+    expect(target).toMatchObject({
+      sourceRow: true,
+      rect: { x: 17 + 100 * zoom, y: -23 + 200 * zoom, width: 200 * zoom, height: 32 * zoom },
+    });
+    const port = resolvePathOutputAnchorScreenRect({
+      frame, camera, pathId: branch.id, connectionPortShape: "circle",
+    })!;
+    const center = { x: port.x + port.width / 2, y: port.y + port.height / 2 };
+    expect(center).toEqual({ x: 17 + 300 * zoom, y: -23 + 216 * zoom });
+    expect(resolvePathAtScreenPoint({ frame, camera, point: center })).toBe(branch.id);
+    expect(resolvePathAtScreenPoint({
+      frame, camera, point: { x: center.x, y: -23 + 150 * zoom }, thresholdPx: 1,
+    })).toBeNull();
   });
 });

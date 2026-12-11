@@ -29,6 +29,8 @@ export type MoveEditorTarget =
        * 동일하게 동작하되, 라벨 이동/리사이즈/재연결 핸들은 대상이 아니다.
        */
       nodeHidden?: boolean;
+      /** Attached path row: editable and reconnectable, with fixed label geometry. */
+      sourceRow?: boolean;
     };
 
 export type MoveEditorTargetOptions = {

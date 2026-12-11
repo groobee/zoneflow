@@ -102,6 +102,7 @@ import {
   getZoneflowEditorStrings,
   type SelectionCommandKey,
 } from "./strings.js";
+import { extendSelectionBoundsForPathRows } from "./selectionToolbar.js";
 import {
   useEditorLocale,
   useIsomorphicLayoutEffect,
@@ -672,6 +673,7 @@ export type ZoneMoveEditorConfig = {
     screenPoint: Point;
     model: UniverseModel;
     layoutModel: UniverseLayoutModel;
+    frame: RendererFrame;
   }) =>
     | {
         model: UniverseModel;
@@ -835,6 +837,7 @@ const OVERLAY_Z_INDEX = {
   // portals). Everything below is a child *inside* this container and only
   // competes with the other children, ordered here bottom → top.
   root: 30,
+  pathCreateButton: 1,
   pathStatusBadge: 2,
   toast: 12,
   floatingToolbar: 24,
@@ -875,14 +878,15 @@ function getRectCenter(rect: Rect): Point {
   return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
 }
 
-function expandPortHandleRect(rect: Rect): Rect {
+function expandPortHandleRect(rect: Rect, maxHeight = Infinity): Rect {
   const center = getRectCenter(rect);
   const size = Math.max(rect.width, 18);
+  const height = Math.min(size, maxHeight);
   return {
     x: center.x - size / 2,
-    y: center.y - size / 2,
+    y: center.y - height / 2,
     width: size,
-    height: size,
+    height,
   };
 }
 
@@ -1200,6 +1204,8 @@ function clamp(value: number, min: number, max: number): number {
 }
 
 export type SelectionToolbarPlacement = "top" | "bottom" | "left" | "right";
+
+const PATH_CREATE_BUTTON_OUTSET = 30;
 
 /**
  * 선택(존/패스) 옵션바를 선택 영역(bounds) 기준 어느 변에 띄울지 계산한다. 화면
@@ -2779,6 +2785,7 @@ export function ZoneMoveEditorOverlay(props: {
             screenPoint: point,
             model: workingModel,
             layoutModel: workingLayoutModel,
+            frame: latestRef.current.frame,
           });
           if (created) {
             workingModel = created.model;
@@ -3518,12 +3525,14 @@ export function ZoneMoveEditorOverlay(props: {
   // 정렬·분배·순서(zorder)는 위치/순서 레이아웃 변경이므로 zone=moveZone, path=routePath 권한을 따른다.
   const canRunZoneSelectionCommands =
     canRunZoneSelectionCommandsBase && permissions.moveZone;
+  const canRouteSelectedPaths =
+    permissions.routePath && selectedPathTargets.every((target) => !target.sourceRow);
   const canRunPathSelectionCommands =
-    selectedPathTargets.length >= 2 && permissions.routePath;
+    selectedPathTargets.length >= 2 && canRouteSelectedPaths;
   const canRunZoneZOrderCommands =
     selectedZoneTargets.length >= 1 && permissions.moveZone;
   const canRunPathZOrderCommands =
-    selectedPathTargets.length >= 1 && permissions.routePath;
+    selectedPathTargets.length >= 1 && canRouteSelectedPaths;
   // 줄바꿈된 툴바에서 줄 맨 앞에 오게 된 그룹 구분선을 숨긴다(zone/path 각각).
   // (early return 보다 위에서 호출해야 hook 순서가 항상 일정하다.)
   useHideRowStartGroupDividers(zoneToolbarRef, [
@@ -4013,9 +4022,18 @@ export function ZoneMoveEditorOverlay(props: {
   const selectionToolbarPlacement =
     editor?.selectionToolbar?.placement ?? "top";
   const selectionToolbarOffset = editor?.selectionToolbar?.offset ?? 18;
+  const toolbarBounds = (bounds: Rect, sourceZoneIds: ZoneId[]) =>
+    selectionToolbarPlacement === "bottom"
+      ? extendSelectionBoundsForPathRows({
+          bounds,
+          zones: sourceZoneIds.map((id) => frame.pipeline.graphLayout.zonesById[id]),
+          camera,
+          buttonOutset: editor.resolvePathCreateButtons ? PATH_CREATE_BUTTON_OUTSET : 0,
+        })
+      : bounds;
   const zoneToolbarPos = selectionBounds
     ? resolveSelectionToolbarPosition({
-        bounds: selectionBounds,
+        bounds: toolbarBounds(selectionBounds, selectedZoneTargets.map((target) => target.zoneId)),
         placement: selectionToolbarPlacement,
         offset: selectionToolbarOffset,
         overlayWidth,
@@ -4024,7 +4042,10 @@ export function ZoneMoveEditorOverlay(props: {
     : null;
   const pathToolbarPos = pathSelectionBounds
     ? resolveSelectionToolbarPosition({
-        bounds: pathSelectionBounds,
+        bounds: toolbarBounds(
+          pathSelectionBounds,
+          selectedPathRefs.map((path) => path.sourceZoneId)
+        ),
         placement: selectionToolbarPlacement,
         offset: selectionToolbarOffset,
         overlayWidth,
@@ -5574,8 +5595,10 @@ export function ZoneMoveEditorOverlay(props: {
           const pathLabelScreenRect = pathLabelRect
             ? toScreenRect(pathLabelRect, camera)
             : undefined;
-          const pathLabelLocalRect =
-            pathLabelScreenRect && target.kind === "path"
+          const isSourceRow = target.kind === "path" && target.sourceRow;
+          const pathLabelLocalRect = isSourceRow
+            ? { x: 0, y: 0, width: target.rect.width, height: target.rect.height }
+            : pathLabelScreenRect && target.kind === "path"
               ? toLocalRect(target.rect, pathLabelScreenRect)
               : undefined;
           const pathOutputAnchorScreenRect =
@@ -5591,7 +5614,12 @@ export function ZoneMoveEditorOverlay(props: {
             pathOutputAnchorScreenRect && target.kind === "path"
               ? toLocalRect(
                   target.rect,
-                  circlePorts ? expandPortHandleRect(pathOutputAnchorScreenRect) : pathOutputAnchorScreenRect
+                  circlePorts
+                    ? expandPortHandleRect(
+                        pathOutputAnchorScreenRect,
+                        isSourceRow ? target.rect.height : undefined
+                      )
+                    : pathOutputAnchorScreenRect
                 )
               : undefined;
           const cornerResizeHandleRect = getCornerResizeHandleRect(target.rect);
@@ -5612,7 +5640,8 @@ export function ZoneMoveEditorOverlay(props: {
             !retargetingPath &&
             !isDeleteArmed &&
             !!pathOutputAnchorLocalRect &&
-            (visualState === "hover" ||
+            (isSourceRow ||
+              visualState === "hover" ||
               visualState === "selected" ||
               pathConnectHandle === "always" ||
               (pathConnectHandle === "dangling" &&
@@ -5654,6 +5683,7 @@ export function ZoneMoveEditorOverlay(props: {
             permissions.routePath &&
             target.kind === "path" &&
             !target.nodeHidden &&
+            !isSourceRow &&
             pathLabelResize?.enabled !== false &&
             !creatingPath &&
             !retargetingPath &&
@@ -5769,7 +5799,7 @@ export function ZoneMoveEditorOverlay(props: {
           return (
             <div
               key={target.key}
-              title={`${target.label} move`}
+              title={isSourceRow ? target.label : `${target.label} move`}
               onPointerEnter={() => {
                 if (isDragging) return;
                 setHoveredTargetKey(target.key);
@@ -5888,7 +5918,10 @@ export function ZoneMoveEditorOverlay(props: {
                 if (
                   (target.kind === "zone"
                     ? permissions.moveZone
-                    : permissions.routePath && !target.nodeHidden)
+                    : permissions.routePath &&
+                      !target.nodeHidden &&
+                      !target.sourceRow &&
+                      (!shouldStartPathGroupDrag || canRouteSelectedPaths))
                 ) {
                   dragRef.current = {
                     target,
@@ -5931,7 +5964,7 @@ export function ZoneMoveEditorOverlay(props: {
                 height: `${target.rect.height}px`,
                 pointerEvents: "auto",
                 cursor:
-                  target.kind === "path" && target.nodeHidden
+                  target.kind === "path" && (target.nodeHidden || target.sourceRow)
                     ? "pointer"
                     : isResizingTarget
                       ? resizeCursor
@@ -6076,9 +6109,17 @@ export function ZoneMoveEditorOverlay(props: {
                   }}
                   style={{
                     position: "absolute",
+                    // A path's selection area can cross this button at low zoom.
+                    zIndex: OVERLAY_Z_INDEX.pathCreateButton,
                     ...(button.placement === "right"
-                      ? { right: -30, top: "50%", transform: "translateY(-50%)" }
-                      : { left: "50%", bottom: -30, transform: "translateX(-50%)" }),
+                      ? { right: -PATH_CREATE_BUTTON_OUTSET, top: "50%", transform: "translateY(-50%)" }
+                      : {
+                          left: "50%",
+                          bottom:
+                            -PATH_CREATE_BUTTON_OUTSET -
+                            (frame.pipeline.graphLayout.zonesById[target.zoneId]?.pathRowsHeight ?? 0) * camera.zoom,
+                          transform: "translateX(-50%)",
+                        }),
                     width: 22,
                     height: 22,
                     padding: 0,
@@ -6155,6 +6196,7 @@ export function ZoneMoveEditorOverlay(props: {
                       : resolvedEditorTheme.overlay.handles.connect.background,
                     boxShadow: circlePorts ? undefined : resolvedEditorTheme.overlay.handles.connect.shadow,
                     cursor: "crosshair",
+                    zIndex: isSourceRow ? 2 : undefined,
                     pointerEvents: "auto",
                     touchAction: "none",
                   }}
@@ -6478,6 +6520,7 @@ export function ZoneMoveEditorOverlay(props: {
                     position: "absolute",
                     inset: 0,
                     pointerEvents: "none",
+                    zIndex: isSourceRow ? 1 : undefined,
                   }}
                   onPointerDown={(event) => {
                     event.stopPropagation();
@@ -6497,6 +6540,10 @@ export function ZoneMoveEditorOverlay(props: {
                     event.preventDefault();
                     event.stopPropagation();
                     setSelectedTargetKey(target.key);
+                    if (isSourceRow && event.detail === 0) {
+                      setSelectedZoneIds([]);
+                      setSelectedPathIds([target.pathId]);
+                    }
                   }}
                   onDoubleClick={(event) => {
                     event.preventDefault();

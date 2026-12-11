@@ -101,7 +101,7 @@ export function resolveDrawableEdgeSegments(params: {
 
   if (edges.length === 0) return [];
 
-  if (visibility?.shouldRenderNode !== false) {
+  if (edges.length === 1 || visibility?.shouldRenderNode !== false) {
     return edges.map((edge) => ({
       edge,
       collapsed: false,

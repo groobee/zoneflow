@@ -89,7 +89,9 @@ export const defaultVisibilityEngine: VisibilityEngine = {
       // 숨긴다 — 드로우 층이 두 세그먼트를 직결선으로 collapse 하는 것은
       // density edge-only 와 같은 경로(resolveDrawableEdgeSegments).
       const showNode =
-        isVisible && densityMode !== "edge-only" && path.display !== "edge";
+        isVisible &&
+        path.display !== "edge" &&
+        (path.display === "source-row" || densityMode !== "edge-only");
 
       pathVisibilityById[path.pathId] = {
         isVisible,

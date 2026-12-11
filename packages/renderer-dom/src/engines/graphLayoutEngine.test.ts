@@ -178,3 +178,70 @@ describe("resolvePathDisplay — 패스 표시 형태", () => {
     expect(pathVisibility.shouldRenderEdge).toBe(true);
   });
 });
+
+describe("source-row paths", () => {
+  it("stacks rows below the source in path order, keeping direct and dangling paths distinct", () => {
+    const model = modelWithPath("child", "c");
+    const source = model.zonesById.child;
+    const branch = source.pathsById.p1;
+    source.pathIds = ["p1", "direct", "dangling"];
+    source.pathsById = {
+      p1: branch,
+      direct: { ...branch, id: "direct", key: "direct" },
+      dangling: { ...branch, id: "dangling", key: "dangling", target: null },
+    };
+    const layout = {
+      ...layoutModel,
+      zoneLayoutsById: {
+        ...layoutModel.zoneLayoutsById,
+        c: { ...layoutModel.zoneLayoutsById.c, x: 80, y: 50 },
+      },
+      pathLayoutsById: {
+        p1: { routeOffset: { x: 999, y: 999 } },
+      },
+    };
+    const graphLayout = defaultGraphLayoutEngine.compute({
+      model,
+      layoutModel: layout,
+      resolvePathDisplay: (path) => path.id === "direct" ? "edge" : "source-row",
+    });
+
+    expect(graphLayout.zonesById.child).toMatchObject({
+      rect: { x: 120, y: 90, width: 160, height: 80 },
+      pathRowsHeight: 64,
+    });
+    expect(graphLayout.pathsById.p1).toMatchObject({
+      rect: { x: 120, y: 170, width: 160, height: 32 },
+      outlet: { x: 280, y: 186 },
+    });
+    expect(graphLayout.pathsById.p1.inlet).toBeUndefined();
+    expect(graphLayout.edgesByPathId.p1).toEqual([
+      {
+        pathId: "p1",
+        id: "p1:p2z",
+        kind: "path-to-zone",
+        source: { x: 280, y: 186 },
+        target: { x: 680, y: 200 },
+      },
+    ]);
+    expect(graphLayout.edgesByPathId.direct[0].source).toEqual({ x: 280, y: 130 });
+    expect(graphLayout.pathsById.dangling).toMatchObject({
+      rect: { x: 120, y: 202, width: 160, height: 32 },
+      outlet: { x: 280, y: 218 },
+      display: "source-row",
+    });
+    expect(graphLayout.edgesByPathId.dangling).toEqual([]);
+
+    const visibility = defaultVisibilityEngine.compute({
+      base: { viewportInfo: { world: { x: 0, y: 0, width: 1000, height: 1000 } } },
+      graphLayout,
+      density: {
+        zoneDensityById: {},
+        pathDensityById: { p1: "edge-only", direct: "edge-only", dangling: "edge-only" },
+      },
+    } as never);
+    expect(visibility.pathVisibilityById.p1.shouldRenderNode).toBe(true);
+    expect(visibility.pathVisibilityById.dangling.shouldRenderNode).toBe(true);
+    expect(visibility.pathVisibilityById.direct.shouldRenderNode).toBe(false);
+  });
+});

@@ -291,6 +291,7 @@ function createPathVisualNodes(params: {
     const sourceZoneVisual = zonesById[zone.id];
     if (!sourceZoneVisual) continue;
 
+    let pathRowsHeight = 0;
     zone.pathIds.forEach((pathId: PathId, index: number) => {
       const path = zone.pathsById[pathId];
       if (!path) return;
@@ -304,15 +305,6 @@ function createPathVisualNodes(params: {
         sourceZoneVisual.anchors.outlet?.point ??
         centerOfRect(sourceZoneVisual.rect);
 
-      const rect = resolvePathNodeRect({
-        layoutModel,
-        pathId,
-        sourceOutlet,
-        fallbackIndex: index,
-      });
-
-      const anchors = resolvePathNodeAnchors(rect);
-
       const display = resolvePathDisplayMode({
         resolvePathDisplay,
         model,
@@ -321,6 +313,18 @@ function createPathVisualNodes(params: {
         targetZoneId,
         zonesById,
       });
+      const zoneRect = sourceZoneVisual.rect;
+      const rect = display === "source-row"
+        ? {
+            x: zoneRect.x,
+            y: zoneRect.y + zoneRect.height + pathRowsHeight,
+            width: zoneRect.width,
+            height: DEFAULT_PATH_NODE_HEIGHT,
+          }
+        : resolvePathNodeRect({ layoutModel, pathId, sourceOutlet, fallbackIndex: index });
+
+      if (display === "source-row") pathRowsHeight += rect.height;
+      const anchors = resolvePathNodeAnchors(rect);
 
       result[pathId] = {
         universeId: model.universeId,
@@ -329,11 +333,12 @@ function createPathVisualNodes(params: {
         targetZoneId,
         path,
         rect,
-        inlet: anchors.inlet,
+        inlet: display === "source-row" ? undefined : anchors.inlet,
         outlet: anchors.outlet,
         display,
       };
     });
+    if (pathRowsHeight > 0) sourceZoneVisual.pathRowsHeight = pathRowsHeight;
   }
 
   return result;
@@ -393,6 +398,18 @@ function createEdgeVisuals(params: {
           )
         : pathOutlet;
 
+      const outbound: EdgeVisual = {
+        id: `${pathId}:p2z`,
+        pathId,
+        kind: "path-to-zone",
+        source: pathOutlet,
+        target: targetInlet,
+      };
+      if (pathVisual.display === "source-row") {
+        result[pathId] = targetZoneVisual ? [outbound] : [];
+        return;
+      }
+
       result[pathId] = [
         {
           id: `${pathId}:z2p`,
@@ -401,13 +418,7 @@ function createEdgeVisuals(params: {
           source: zoneOutlet,
           target: pathInlet,
         },
-        {
-          id: `${pathId}:p2z`,
-          pathId,
-          kind: "path-to-zone",
-          source: pathOutlet,
-          target: targetInlet,
-        },
+        outbound,
       ];
     });
   }
