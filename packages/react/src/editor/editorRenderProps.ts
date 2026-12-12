@@ -6,7 +6,13 @@ import type {
   Zone,
   ZoneId,
 } from "@zoneflow/core";
-import type { Rect } from "@zoneflow/renderer-dom";
+import type {
+  DensityLevel,
+  PathVisualMode,
+  PathVisualNode,
+  Rect,
+  ZoneVisualNode,
+} from "@zoneflow/renderer-dom";
 import type { ZoneflowEditorTheme } from "@zoneflow/editor-dom";
 
 /**
@@ -76,6 +82,34 @@ export type PathOverlayRenderProps = {
   openEditor: () => void;
   closeEditor: () => void;
 };
+
+type TargetOutlineCornerRadius = number | `${number}%`;
+
+/** Numbers are world pixels. Tuple order is top-left, top-right, bottom-right, bottom-left. */
+export type TargetOutlineRadius =
+  | TargetOutlineCornerRadius
+  | readonly [
+      TargetOutlineCornerRadius,
+      TargetOutlineCornerRadius,
+      TargetOutlineCornerRadius,
+      TargetOutlineCornerRadius,
+    ];
+
+export type ResolveTargetOutlineRadius = (
+  params: {
+    model: UniverseModel;
+    layoutModel: UniverseLayoutModel;
+    zoom: number;
+  } & (
+    | { kind: "zone"; zoneVisual: ZoneVisualNode; density: DensityLevel }
+    | {
+        kind: "path";
+        pathVisual: PathVisualNode;
+        sourceZoneVisual: ZoneVisualNode | undefined;
+        mode: PathVisualMode;
+      }
+  )
+) => TargetOutlineRadius | null | undefined;
 
 /**
  * `renderDropRejection` 에 넘어가는 컨텍스트 — 존 드래그가 `canDropZone` 에서

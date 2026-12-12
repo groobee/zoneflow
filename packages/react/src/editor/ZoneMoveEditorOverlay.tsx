@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import {
   findPathSourceZoneId,
   isDescendantZone,
@@ -103,6 +103,7 @@ import {
   type SelectionCommandKey,
 } from "./strings.js";
 import { extendSelectionBoundsForPathRows } from "./selectionToolbar.js";
+import { resolveScreenTargetOutlineRadius } from "./targetOutlineRadius.js";
 import {
   useEditorLocale,
   useIsomorphicLayoutEffect,
@@ -118,6 +119,7 @@ import type {
   PathEditorRenderProps,
   PathOverlayRenderProps,
   ResolvePathLabelResize,
+  ResolveTargetOutlineRadius,
   ResolveZoneResize,
   ZoneEditorRenderProps,
   ZoneOverlayRenderProps,
@@ -407,6 +409,8 @@ export type ZoneMoveEditorConfig = {
    * 가려 클릭 불가하므로, 상호작용 요소는 이쪽에 둔다.) {@link PathOverlayRenderProps}.
    */
   renderPathOverlays?: (props: PathOverlayRenderProps) => ReactNode;
+  /** Matches the unselected hover outline to the rendered node. Null or omitted uses the default. */
+  resolveTargetOutlineRadius?: ResolveTargetOutlineRadius;
   /**
    * 패스 라벨의 output(retarget) 앵커 핸들 내부 비주얼을 커스터마이즈한다. 라이브러리는
    * 핸들 위치·드래그(패스 재연결)를 그대로 소유하고, `→` 자리에 들어갈 내부 콘텐츠만
@@ -5532,6 +5536,16 @@ export function ZoneMoveEditorOverlay(props: {
             isSelected,
             draggingTargetKey: draggingTarget?.key ?? null,
           });
+          const outlineStyle = getTargetOutlineStyle(target, visualState, resolvedEditorTheme);
+          const customHoverRadius =
+            visualState === "hover" && editor.resolveTargetOutlineRadius
+              ? resolveScreenTargetOutlineRadius(
+                  editor.resolveTargetOutlineRadius,
+                  target,
+                  frame.pipeline,
+                  { model, layoutModel, zoom: camera.zoom }
+                )
+              : undefined;
           const zone = target.kind === "zone" ? model.zonesById[target.zoneId] : undefined;
           const isEditingZone =
             target.kind === "zone" && editingZoneId === target.zoneId;
@@ -5796,9 +5810,17 @@ export function ZoneMoveEditorOverlay(props: {
                 })
               : null;
 
-          return (
+          const targetPosition: CSSProperties = {
+            position: "absolute",
+            left: target.rect.x,
+            top: target.rect.y,
+            width: target.rect.width,
+            height: target.rect.height,
+            animation: isDeleteArmed && shouldAnimateDeleteUi ? DELETE_SHAKE_ANIMATION : undefined,
+            transformOrigin: "center center",
+          };
+          const hitArea = (
             <div
-              key={target.key}
               title={isSourceRow ? target.label : `${target.label} move`}
               onPointerEnter={() => {
                 if (isDragging) return;
@@ -5957,11 +5979,7 @@ export function ZoneMoveEditorOverlay(props: {
                 }
               }}
               style={{
-                position: "absolute",
-                left: `${target.rect.x}px`,
-                top: `${target.rect.y}px`,
-                width: `${target.rect.width}px`,
-                height: `${target.rect.height}px`,
+                ...targetPosition,
                 pointerEvents: "auto",
                 cursor:
                   target.kind === "path" && (target.nodeHidden || target.sourceRow)
@@ -5972,12 +5990,13 @@ export function ZoneMoveEditorOverlay(props: {
                         ? "grabbing"
                         : "grab",
                 touchAction: "none",
-                animation:
-                  isDeleteArmed && shouldAnimateDeleteUi
-                    ? DELETE_SHAKE_ANIMATION
-                    : undefined,
-                transformOrigin: "center center",
-                ...getTargetOutlineStyle(target, visualState, resolvedEditorTheme),
+                ...outlineStyle,
+                ...(customHoverRadius !== undefined && {
+                  // Suppress the border paint while preserving its layout and hit shape.
+                  borderImage: "linear-gradient(transparent, transparent) 1",
+                  background: "transparent",
+                  boxShadow: "none",
+                }),
               }}
             >
               {sourceAnchorLocalRect &&
@@ -6618,6 +6637,23 @@ export function ZoneMoveEditorOverlay(props: {
                 </div>
               ) : null}
             </div>
+          );
+          return (
+            <Fragment key={target.key}>
+              {customHoverRadius !== undefined && (
+                <div
+                  aria-hidden="true"
+                  style={{
+                    ...targetPosition,
+                    ...outlineStyle,
+                    boxSizing: "border-box",
+                    borderRadius: customHoverRadius,
+                    pointerEvents: "none",
+                  }}
+                />
+              )}
+              {hitArea}
+            </Fragment>
           );
         })}
       </div>
