@@ -70,15 +70,17 @@ type EditorStrings = {
   };
 };
 
-const EDITOR_STRINGS: Record<ZoneflowEditorLocale, EditorStrings> = {
-  ko: {
+function koreanEditorStrings(zoneNoun: string): EditorStrings {
+  const last = zoneNoun.charCodeAt(zoneNoun.length - 1);
+  const hasBatchim = last >= 0xac00 && last <= 0xd7a3 && (last - 0xac00) % 28 !== 0;
+  return {
     helpPanel: {
       title: "편집 모드",
       summary: "가이드",
       collapse: "접기",
       expand: "가이드 열기",
       body:
-        "존을 드래그해서 이동할 수 있습니다. Shift를 누른 채 존이나 패스를 클릭하면 다중 선택이 되고, 떠 있는 툴바에서 정렬과 분배를 실행할 수 있습니다. 오른쪽 앵커를 끌면 조건 패스를 추가할 수 있고, 존 우하단 핸들로 크기를 조정할 수 있습니다. 존은 더블클릭으로 편집하고, 패스 오른쪽 앵커를 끌어 재연결하거나 모서리 핸들로 라벨 크기를 조정할 수 있습니다.",
+        `${zoneNoun}${hasBatchim ? "을" : "를"} 드래그해서 이동할 수 있습니다. Shift를 누른 채 ${zoneNoun}${hasBatchim ? "이나" : "나"} 패스를 클릭하면 다중 선택이 되고, 떠 있는 툴바에서 정렬과 분배를 실행할 수 있습니다. 오른쪽 앵커를 끌면 조건 패스를 추가할 수 있고, ${zoneNoun} 우하단 핸들로 크기를 조정할 수 있습니다. ${zoneNoun}${hasBatchim ? "은" : "는"} 더블클릭으로 편집하고, 패스 오른쪽 앵커를 끌어 재연결하거나 모서리 핸들로 라벨 크기를 조정할 수 있습니다.`,
       marqueeHint: "빈 캔버스를 드래그하면 올가미 선택이 됩니다.",
       marqueeHintPanMode:
         "빈 캔버스를 드래그하면 화면이 이동합니다. Shift/Ctrl/⌘ 를 누른 채 드래그하면 올가미 선택이 됩니다.",
@@ -98,7 +100,7 @@ const EDITOR_STRINGS: Record<ZoneflowEditorLocale, EditorStrings> = {
       zoneSelectionSuffix: "selected",
       pathSelectionSuffix: "paths",
       delete: "삭제",
-      sameParentOnlyHint: "정렬/분배는 같은 부모를 가진 존들만 지원합니다.",
+      sameParentOnlyHint: `정렬/분배는 같은 부모를 가진 ${zoneNoun}들만 지원합니다.`,
       commands: {
         "align-left": "좌측",
         "align-right": "우측",
@@ -117,7 +119,7 @@ const EDITOR_STRINGS: Record<ZoneflowEditorLocale, EditorStrings> = {
     deleteDialog: {
       cancel: "취소",
       confirm: "삭제",
-      zoneNoun: "존",
+      zoneNoun,
       pathNoun: "패스",
       confirmTarget: (label) => `${label} 삭제할까요?`,
       confirmSelection: (label) => `${label} 삭제할까요?`,
@@ -138,7 +140,11 @@ const EDITOR_STRINGS: Record<ZoneflowEditorLocale, EditorStrings> = {
       brokenTarget: "Broken path target",
       targetNotSet: "Path target not set",
     },
-  },
+  };
+}
+
+const EDITOR_STRINGS: Record<ZoneflowEditorLocale, EditorStrings> = {
+  ko: koreanEditorStrings("존"),
   en: {
     helpPanel: {
       title: "Edit Mode",
@@ -218,7 +224,9 @@ export function resolveEditorLocale(): ZoneflowEditorLocale {
   return locale.toLowerCase().startsWith("ko") ? "ko" : "en";
 }
 
-export function getZoneflowEditorStrings(locale: ZoneflowEditorLocale) {
+export function getZoneflowEditorStrings(locale: ZoneflowEditorLocale, koreanZoneNoun?: string) {
+  const noun = koreanZoneNoun?.trim();
+  if (locale === "ko" && noun) return koreanEditorStrings(noun);
   return EDITOR_STRINGS[locale];
 }
 
@@ -232,21 +240,22 @@ export function getHelpPanelBody(
 
 export function formatDeleteTargetLabel(
   locale: ZoneflowEditorLocale,
-  target: { kind: "zone"; label: string } | { kind: "path"; label: string }
+  target: { kind: "zone"; label: string } | { kind: "path"; label: string },
+  dialog = EDITOR_STRINGS[locale].deleteDialog
 ) {
-  const strings = EDITOR_STRINGS[locale].deleteDialog;
-  const noun = target.kind === "zone" ? strings.zoneNoun : strings.pathNoun;
-  return locale === "ko" ? `${noun} "${target.label}"` : `${noun} "${target.label}"`;
+  const noun = target.kind === "zone" ? dialog.zoneNoun : dialog.pathNoun;
+  return `${noun} "${target.label}"`;
 }
 
 export function formatDeleteSelectionLabel(params: {
   locale: ZoneflowEditorLocale;
   kind: "zone" | "path";
   count: number;
+  dialog?: EditorStrings["deleteDialog"];
 }) {
-  const { locale, kind, count } = params;
+  const { locale, kind, count, dialog = EDITOR_STRINGS[locale].deleteDialog } = params;
   if (locale === "ko") {
-    return kind === "zone" ? `존 ${count}개` : `패스 ${count}개`;
+    return `${kind === "zone" ? dialog.zoneNoun : dialog.pathNoun} ${count}개`;
   }
 
   return kind === "zone"

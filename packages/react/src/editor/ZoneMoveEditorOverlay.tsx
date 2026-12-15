@@ -366,6 +366,8 @@ export type PathSelectionAction = {
 };
 
 export type ZoneMoveEditorConfig = {
+  /** 한국어 가이드·정렬 안내·삭제 문구에서 쓸 명칭. 기본값은 "존". */
+  koreanZoneNoun?: string;
   enabled?: boolean;
   includeRoot?: boolean;
   gridSnap?: {
@@ -1888,8 +1890,8 @@ export function ZoneMoveEditorOverlay(props: {
   );
   const editorLocale = useEditorLocale();
   const editorStrings = useMemo(
-    () => getZoneflowEditorStrings(editorLocale),
-    [editorLocale]
+    () => getZoneflowEditorStrings(editorLocale, editor?.koreanZoneNoun),
+    [editorLocale, editor?.koreanZoneNoun]
   );
   const [isHelpPanelExpanded, setIsHelpPanelExpanded] = useState(() => {
     if (typeof window === "undefined") return true;
@@ -2281,7 +2283,7 @@ export function ZoneMoveEditorOverlay(props: {
       latestRef.current.onLayoutModelChange?.(nextLayoutModel);
       pushDeleteUndoState({
         targetKey: target.key,
-        label: formatDeleteTargetLabel(editorLocale, target),
+        label: formatDeleteTargetLabel(editorLocale, target, editorStrings.deleteDialog),
       });
       setEditingZoneId((current) => (current === target.zoneId ? null : current));
     } else {
@@ -2295,7 +2297,7 @@ export function ZoneMoveEditorOverlay(props: {
       latestRef.current.onLayoutModelChange?.(nextLayoutModel);
       pushDeleteUndoState({
         targetKey: target.key,
-        label: formatDeleteTargetLabel(editorLocale, target),
+        label: formatDeleteTargetLabel(editorLocale, target, editorStrings.deleteDialog),
       });
     }
 
@@ -2326,6 +2328,7 @@ export function ZoneMoveEditorOverlay(props: {
       targetKey: `selection:zones:${topLevelZoneIds.join(",")}`,
       label: formatDeleteSelectionLabel({
         locale: editorLocale,
+        dialog: editorStrings.deleteDialog,
         kind: "zone",
         count: topLevelZoneIds.length,
       }),
@@ -2362,6 +2365,7 @@ export function ZoneMoveEditorOverlay(props: {
       targetKey: `selection:paths:${pathIds.join(",")}`,
       label: formatDeleteSelectionLabel({
         locale: editorLocale,
+        dialog: editorStrings.deleteDialog,
         kind: "path",
         count: pathIds.length,
       }),
@@ -5170,6 +5174,7 @@ export function ZoneMoveEditorOverlay(props: {
               {editorStrings.deleteDialog.confirmSelection(
                 formatDeleteSelectionLabel({
                   locale: editorLocale,
+                  dialog: editorStrings.deleteDialog,
                   kind: "zone",
                   count: deleteConfirmState.zoneIds.length,
                 })
@@ -5250,6 +5255,7 @@ export function ZoneMoveEditorOverlay(props: {
               {editorStrings.deleteDialog.confirmSelection(
                 formatDeleteSelectionLabel({
                   locale: editorLocale,
+                  dialog: editorStrings.deleteDialog,
                   kind: "path",
                   count: deleteConfirmState.pathIds.length,
                 })
@@ -6474,7 +6480,7 @@ export function ZoneMoveEditorOverlay(props: {
                     }}
                   >
                     {editorStrings.deleteDialog.confirmTarget(
-                      formatDeleteTargetLabel(editorLocale, target)
+                      formatDeleteTargetLabel(editorLocale, target, editorStrings.deleteDialog)
                     )}
                   </div>
                   <div
