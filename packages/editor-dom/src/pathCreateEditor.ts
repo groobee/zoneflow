@@ -272,7 +272,7 @@ export function resolveZoneAnchorScreenRect(params: {
   return projectWorldRectToScreenRect(anchorRect, camera);
 }
 
-export function resolveInputAnchorTargetZoneId(params: {
+type InputAnchorParams = {
   model: UniverseModel;
   frame: RendererFrame;
   camera: CameraState;
@@ -291,7 +291,16 @@ export function resolveInputAnchorTargetZoneId(params: {
    * 그 그림과 일치시킨다.
    */
   sourceZoneId?: ZoneId;
-}): ZoneId | null {
+};
+
+export function resolveInputAnchorTargetZoneId(params: InputAnchorParams): ZoneId | null {
+  const hit = resolveInputAnchorHit(params, false);
+  return hit?.zoneId ?? null;
+}
+
+// A rejected port is useful only on release. It must never hide an eligible
+// port when snap ranges overlap, or become a target during hover.
+function resolveInputAnchorHit(params: InputAnchorParams, includeRejected: boolean) {
   const {
     model,
     frame,
@@ -309,12 +318,13 @@ export function resolveInputAnchorTargetZoneId(params: {
   const paddingY = Number.isFinite(inputPortSnapPaddingY)
     ? Math.max(inputPortSnapPaddingY, 0)
     : 0;
-  let bestZoneId: ZoneId | null = null;
+  let best: { zoneId: ZoneId; rejected: boolean } | null = null;
   let bestInPadding = true;
   let bestScore = Number.POSITIVE_INFINITY;
 
   for (const zoneVisual of typedValues(frame.pipeline.graphLayout.zonesById)) {
-    if (zoneVisual.zoneId === sourceZoneId) continue;
+    const self = zoneVisual.zoneId === sourceZoneId;
+    if (self && !includeRejected) continue;
     if (excluded.has(zoneVisual.zoneId)) continue;
     if (!model.zonesById[zoneVisual.zoneId]) continue;
 
@@ -355,7 +365,8 @@ export function resolveInputAnchorTargetZoneId(params: {
         height: hitRect.height + paddingY * 2,
       }, point)
     )) continue;
-    if (canConnect && !canConnect(zoneVisual.zoneId)) continue;
+    const rejected = self || (canConnect ? !canConnect(zoneVisual.zoneId) : false);
+    if (rejected && !includeRejected) continue;
 
     // A direct hit beats a padded hit. Legacy anchors keep smallest-area
     // precedence. For circles, the closest shown port wins where padding overlaps.
@@ -363,16 +374,53 @@ export function resolveInputAnchorTargetZoneId(params: {
       ? (point.x - centerX) ** 2 + (point.y - (rect.y + rect.height / 2)) ** 2
       : getRectArea(rect);
     if (
-      (bestInPadding && !inPadding) ||
-      (bestInPadding === inPadding && score < bestScore)
+      !best ||
+      (best.rejected && !rejected) ||
+      (best.rejected === rejected && (
+        (bestInPadding && !inPadding) ||
+        (bestInPadding === inPadding && score < bestScore)
+      ))
     ) {
-      bestZoneId = zoneVisual.zoneId;
+      best = { zoneId: zoneVisual.zoneId, rejected };
       bestInPadding = inPadding;
       bestScore = score;
     }
   }
 
-  return bestZoneId;
+  return best;
+}
+
+export type ResolvePathDropFallback = (params: {
+  sourceZoneId: ZoneId;
+  pathId?: PathId;
+  model: UniverseModel;
+  frame: RendererFrame;
+  worldPoint: Point;
+  rejectedZoneId: ZoneId | null;
+}) => { cancel: true } | { targetZoneId: ZoneId } | undefined;
+
+/** Resolve a release before mutating the model. A cancelled drop is not empty space. */
+export function resolvePathDrop(params: InputAnchorParams & {
+  sourceZoneId: ZoneId;
+  pathId?: PathId;
+  resolvePathDropFallback?: ResolvePathDropFallback;
+}): { cancel: true } | { targetZoneId: ZoneId | null } {
+  const { sourceZoneId, pathId, model, frame, resolvePathDropFallback } = params;
+  const hit = resolveInputAnchorHit(params, !!resolvePathDropFallback);
+  if (hit && !hit.rejected) return { targetZoneId: hit.zoneId };
+  const fallback = resolvePathDropFallback?.({
+    sourceZoneId, pathId, model, frame,
+    worldPoint: screenPointToWorldPoint(params.point, params.camera),
+    rejectedZoneId: hit?.zoneId ?? null,
+  });
+  if (!fallback) return { targetZoneId: null };
+  if ("cancel" in fallback) return fallback;
+  const zone = model.zonesById[fallback.targetZoneId];
+  if (!zone || zone.id === sourceZoneId || !canPathTargetZone(model, zone, sourceZoneId) ||
+      (params.canConnect && !params.canConnect(zone.id))) {
+    return { cancel: true };
+  }
+  return fallback;
 }
 
 export function resolvePathOutputAnchorScreenRect(params: {

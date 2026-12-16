@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   createUniverseLayoutModel,
   createZoneLayout,
@@ -16,6 +16,7 @@ import {
 import {
   createPathFromOutputAnchorDrag,
   resolveInputAnchorTargetZoneId,
+  resolvePathDrop,
   resolvePathOutputAnchorScreenRect,
   resolveZoneAnchorScreenRect,
   retargetPathFromOutputAnchorDrag,
@@ -376,6 +377,62 @@ describe("circle input ports", () => {
     expect(resolveInputAnchorTargetZoneId({ ...base, point: { x: 200, y: 97 } })).toBeNull();
     expect(resolveInputAnchorTargetZoneId({ ...base, point: { x: 222, y: 32 } })).toBeNull();
     expect(resolveInputAnchorTargetZoneId({ ...base, point: { x: 0, y: 20 } })).toBeNull();
+  });
+
+  it("reports a rejected port once on release only, including self and padded hits", () => {
+    const resolvePathDropFallback = vi.fn(() => ({ cancel: true } as const));
+    const base = {
+      model, frame, camera: CAMERA, sourceZoneId: "source", pathId: "existing",
+      connectionPortShape: "circle", inputPortSnapPaddingY: 16,
+      canConnect: () => false, resolvePathDropFallback,
+    } as const;
+    const point = { x: 194, y: 19 };
+    expect(resolveInputAnchorTargetZoneId({ ...base, point })).toBeNull();
+    expect(resolvePathDropFallback).not.toHaveBeenCalled();
+    expect(resolvePathDrop({ ...base, point })).toEqual({ cancel: true });
+    expect(resolvePathDropFallback).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ rejectedZoneId: "upper", pathId: "existing", worldPoint: point })
+    );
+    expect(resolvePathDrop({ ...base, point: { x: 0, y: 20 } })).toEqual({ cancel: true });
+    expect(resolvePathDropFallback).toHaveBeenLastCalledWith(
+      expect.objectContaining({ rejectedZoneId: "source" })
+    );
+  });
+
+  it("prefers an eligible overlapping port and preserves legacy drops without a fallback", () => {
+    const base = {
+      model, frame, camera: CAMERA, sourceZoneId: "source", point: { x: 200, y: 53 },
+      connectionPortShape: "circle", inputPortSnapPaddingY: 16,
+    } as const;
+    const resolvePathDropFallback = vi.fn();
+    expect(resolvePathDrop({
+      ...base, resolvePathDropFallback, canConnect: (id) => id === "upper",
+    })).toEqual({ targetZoneId: "upper" });
+    expect(resolvePathDropFallback).not.toHaveBeenCalled();
+    expect(resolvePathDrop({ ...base, canConnect: () => false })).toEqual({ targetZoneId: null });
+    expect(resolvePathDrop({ ...base, point: { x: 0, y: 20 } })).toEqual({ targetZoneId: null });
+  });
+
+  it("distinguishes empty space from a fallback target and validates that target", () => {
+    const base = {
+      model, frame, camera: { x: 20, y: 10, zoom: 2 }, sourceZoneId: "source",
+      point: { x: 560, y: 66 }, connectionPortShape: "circle",
+    } as const;
+    const empty = vi.fn(() => undefined);
+    expect(resolvePathDrop({ ...base, resolvePathDropFallback: empty })).toEqual({ targetZoneId: null });
+    expect(empty).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ worldPoint: { x: 270, y: 28 }, rejectedZoneId: null })
+    );
+    const resolvePathDropFallback = () => ({ targetZoneId: "upper" });
+    expect(resolvePathDrop({ ...base, resolvePathDropFallback })).toEqual({ targetZoneId: "upper" });
+    expect(resolvePathDrop({
+      ...base, resolvePathDropFallback, canConnect: () => false,
+    })).toEqual({ cancel: true });
+    for (const targetZoneId of ["source", "locked", "missing"]) {
+      expect(resolvePathDrop({
+        ...base, resolvePathDropFallback: () => ({ targetZoneId }),
+      })).toEqual({ cancel: true });
+    }
   });
 
   it("keeps the smaller eligible inset first for unconfigured edge ports", () => {

@@ -259,7 +259,8 @@ DOM 직접 렌더링은 `backgroundRenderer={(host, ctx) => {...}}`. 배경 host
 - `renderPathEditor`
 - `onPathLabelDoubleClick`
 - `onPathLabelContextMenu`
-- `canConnectPath` — zone 간 path 연결 검증
+- `canConnectPath` — 후보 표시와 hover 때도 호출하므로 연결 가능 여부만 반환
+- `resolvePathDropFallback` — 생성·재연결을 놓을 때 연결 가능한 포트가 없으면 한 번 호출. `rejectedZoneId`(거절 포트, 자기 자신 포함) 또는 `worldPoint`로 판단해 `{ cancel: true }`로 취소하거나 `{ targetZoneId }`로 카드 등 대체 대상을 지정. 미지정 또는 `undefined`는 기존 빈 공간 처리 유지
 - `onPathCreated` — zone outlet 에서 새 path 가 만들어진 직후 호출, rule/name 등 옵션을 즉석 설정 (생성 + 옵션 적용이 단일 commit)
 - `onPathDropOnEmptySpace` — 기존 path 의 output anchor 를 빈 공간에 드롭했을 때 새 zone 을 만들고 자동 연결 (zone outlet 에서 새 path 를 만드는 흐름은 해당 없음)
 

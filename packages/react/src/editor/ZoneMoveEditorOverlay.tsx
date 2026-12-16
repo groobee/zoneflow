@@ -43,6 +43,8 @@ import {
   resizePathNodeByScreenDelta,
   retargetPathFromOutputAnchorDrag,
   resolveInputAnchorTargetZoneId,
+  resolvePathDrop,
+  type ResolvePathDropFallback,
   resolveGroupPathDragOrigin,
   resolvePathAtScreenPoint,
   resolveZoneDropPlacement,
@@ -77,6 +79,7 @@ import {
   type Rect,
   type ResolvePathStyle,
   type ResolveZoneShape,
+  type IsZoneOutletHidden,
   type ZoneComponentMount,
   type ZoneComponentRendererContext,
   type ZoneComponentSlotName,
@@ -250,7 +253,7 @@ export type CanvasExternalDropPayload = {
   frame: RendererFrame | null;
 };
 
-export type { CanConnectPath, CanConnectPathParams };
+export type { CanConnectPath, CanConnectPathParams, ResolvePathDropFallback };
 export type { CanCreatePath, CanCreatePathParams };
 
 /**
@@ -508,9 +511,17 @@ export type ZoneMoveEditorConfig = {
    * - drop 단계: `false` 반환 시 path 의 target 이 `null` 로 강등됨 (path 노드는 만들어지되 dangling).
    *
    * 도메인 룰(zoneType 호환성, cycle 방지, 중복 차단 등) 을 외부에서 결정할 때 사용.
-   * pointermove 마다 호출되므로 동기적이고 가벼워야 함.
+   * 후보 표시를 위해 렌더 중에도 호출하므로 상태 변경이나 안내 없이 판정만 합니다.
    */
   canConnectPath?: CanConnectPath;
+  /**
+   * 생성·재연결을 놓을 때 허용된 포트가 없으면 모델을 바꾸기 전에 한 번 호출합니다.
+   * rejectedZoneId 는 거절된 포트(자기 자신 포함), 포트를 빗나가면 null 입니다.
+   * { cancel: true } 는 빈 공간 처리와 편집 이력까지 취소합니다.
+   * { targetZoneId } 는 카드 등 대체 대상을 지정합니다(연결 규칙 재검사).
+   * 미지정 또는 undefined 반환 시 기존 빈 공간 드롭 동작을 유지합니다.
+   */
+  resolvePathDropFallback?: ResolvePathDropFallback;
   /**
    * 존 outlet 앵커에서 패스를 만들어내는 트리거. 기본 `"drag"` (기존 동작 그대로).
    * `"anchorClick"` / `"both"` 면 앵커 클릭(움직임 없이 릴리스) 시
@@ -1777,6 +1788,8 @@ export function ZoneMoveEditorOverlay(props: {
   editor?: ZoneMoveEditorConfig;
   connectionPortShape?: ConnectionPortShape;
   resolveZoneShape?: ResolveZoneShape;
+  /** 렌더러와 같은 outlet 숨김 술어 — 숨긴 존은 outlet 드래그·클릭 핸들도 두지 않는다. */
+  isZoneOutletHidden?: IsZoneOutletHidden;
   /** 렌더러와 같은 연결선 모양 리졸버 — 선 클릭 히트테스트/칩 배치가 같은 곡선을 보게. */
   resolvePathStyle?: ResolvePathStyle;
   onExclusionStateChange?: (next: RendererExclusionState | undefined) => void;
@@ -1795,6 +1808,7 @@ export function ZoneMoveEditorOverlay(props: {
     editor,
     connectionPortShape,
     resolveZoneShape,
+    isZoneOutletHidden,
     resolvePathStyle,
     onExclusionStateChange,
     panOnBackgroundDrag,
@@ -1966,6 +1980,7 @@ export function ZoneMoveEditorOverlay(props: {
     onTransactionCommit: editor?.onTransactionCommit,
     onTransactionCancel: editor?.onTransactionCancel,
     canConnectPath: editor?.canConnectPath,
+    resolvePathDropFallback: editor?.resolvePathDropFallback,
     canDropZone: editor?.canDropZone,
     pathCreateTrigger: editor?.pathCreateTrigger,
     resolvePathCreateButtons: editor?.resolvePathCreateButtons,
@@ -2006,6 +2021,7 @@ export function ZoneMoveEditorOverlay(props: {
       onTransactionCommit: editor?.onTransactionCommit,
       onTransactionCancel: editor?.onTransactionCancel,
       canConnectPath: editor?.canConnectPath,
+      resolvePathDropFallback: editor?.resolvePathDropFallback,
       canDropZone: editor?.canDropZone,
       pathCreateTrigger: editor?.pathCreateTrigger,
       resolvePathCreateButtons: editor?.resolvePathCreateButtons,
@@ -2417,7 +2433,7 @@ export function ZoneMoveEditorOverlay(props: {
       }
     };
 
-    const resolvePathDropTarget = (
+    const getPathDropParams = (
       point: Point,
       sourceZoneId: ZoneId,
       mode: "create" | "retarget",
@@ -2433,16 +2449,17 @@ export function ZoneMoveEditorOverlay(props: {
       } = latestRef.current;
       const sourceZone = model.zonesById[sourceZoneId];
       if (!frame || !sourceZone) return null;
-      return resolveInputAnchorTargetZoneId({
+      return {
         model,
         frame,
         camera,
         point,
         sourceZoneId,
+        pathId,
         resolveZoneShape,
         connectionPortShape,
         inputPortSnapPaddingY,
-        canConnect: (targetZoneId) => safeCanConnectPath({
+        canConnect: (targetZoneId: ZoneId) => safeCanConnectPath({
           mode,
           sourceZoneId,
           targetZoneId,
@@ -2452,7 +2469,26 @@ export function ZoneMoveEditorOverlay(props: {
           pathId,
           path: pathId ? sourceZone.pathsById[pathId] : undefined,
         }),
-      });
+      };
+    };
+
+    const resolvePathDropTarget = (...args: Parameters<typeof getPathDropParams>) => {
+      const params = getPathDropParams(...args);
+      return params ? resolveInputAnchorTargetZoneId(params) : null;
+    };
+
+    const finishPathDrop = (...args: Parameters<typeof getPathDropParams>) => {
+      const params = getPathDropParams(...args);
+      if (!params) return { cancel: true } as const;
+      try {
+        return resolvePathDrop({
+          ...params,
+          resolvePathDropFallback: latestRef.current.resolvePathDropFallback,
+        });
+      } catch (err) {
+        console.error("[zoneflow] resolvePathDropFallback threw:", err);
+        return { cancel: true } as const;
+      }
     };
 
     const hasActiveGesture = () =>
@@ -2679,7 +2715,9 @@ export function ZoneMoveEditorOverlay(props: {
         const point = event
           ? toCanvasScreenPoint(overlayRef.current, event.clientX, event.clientY)
           : pathCreate.currentScreenPoint;
-        const targetZoneId = resolvePathDropTarget(point, pathCreate.sourceZoneId, "create");
+        const drop = finishPathDrop(point, pathCreate.sourceZoneId, "create");
+        if ("cancel" in drop) return cancelGestures();
+        const { targetZoneId } = drop;
 
         const createdPath = createPathFromOutputAnchorDrag({
           model: latestRef.current.model,
@@ -2773,12 +2811,14 @@ export function ZoneMoveEditorOverlay(props: {
         const point = event
           ? toCanvasScreenPoint(overlayRef.current, event.clientX, event.clientY)
           : pathRetarget.currentScreenPoint;
-        let targetZoneId = resolvePathDropTarget(
+        const drop = finishPathDrop(
           point,
           pathRetarget.sourceZoneId,
           "retarget",
           pathRetarget.pathId
         );
+        if ("cancel" in drop) return cancelGestures();
+        let { targetZoneId } = drop;
 
         if (
           targetZoneId === null &&
@@ -6008,7 +6048,8 @@ export function ZoneMoveEditorOverlay(props: {
               {sourceAnchorLocalRect &&
               target.kind === "zone" &&
               (pathCreateDragEnabled || pathCreateClickEnabled) &&
-              canCreatePathFromZone ? (
+              canCreatePathFromZone &&
+              !(zone && isZoneOutletHidden?.(zone)) ? (
                 <button
                   type="button"
                   title={`${target.label} add path`}

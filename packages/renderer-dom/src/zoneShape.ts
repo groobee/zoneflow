@@ -1,4 +1,4 @@
-import type { Zone } from "@zoneflow/core";
+import { isZoneOutputEnabled, type Zone } from "@zoneflow/core";
 import type { DensityLevel } from "./types.js";
 
 /**
@@ -118,6 +118,23 @@ export type ResolveZoneStyle = (
   zone: Zone,
   context: ZoneResolveContext
 ) => ZoneStyleOverride | null | undefined;
+
+/**
+ * Per-zone predicate that hides the zone's outlet port. Return `true` to skip
+ * drawing the outlet circle/edge and, in the editor, its drag/click handle.
+ * Purely presentational: `zone.outputDisabled`, anchor geometry, path routing,
+ * and `resolvePathCreateButtons` buttons are unaffected — so a consumer can
+ * keep "add path" buttons while hiding the drag-to-connect outlet.
+ */
+export type IsZoneOutletHidden = (zone: Zone) => boolean;
+
+/** Whether the renderer draws the zone's outlet port. */
+export function shouldDrawZoneOutlet(
+  zone: Zone,
+  isZoneOutletHidden?: IsZoneOutletHidden
+): boolean {
+  return isZoneOutputEnabled(zone) && !isZoneOutletHidden?.(zone);
+}
 
 /**
  * Resolver invoked to decide the glyph shown when a zone collapses to the

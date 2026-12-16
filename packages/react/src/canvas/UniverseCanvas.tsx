@@ -38,6 +38,7 @@ import {
   type ResolveZoneOverlayRenderer,
   type ResolveZoneShape,
   type ResolveZoneStyle,
+  type IsZoneOutletHidden,
   type TextScaleLevel,
   type ViewportConfig,
   type VisibilityEngine,
@@ -92,6 +93,11 @@ export type UniverseCanvasProps = {
   resolveZoneShape?: ResolveZoneShape;
   resolveZoneColor?: ResolveZoneColor;
   resolveZoneStyle?: ResolveZoneStyle;
+  /**
+   * 존별 outlet(오른쪽 연결점) 숨김. `true` 면 원을 그리지 않고 편집기의 outlet 드래그·클릭도 막는다.
+   * `outputDisabled`·앵커 위치·패스 경로·`resolvePathCreateButtons` 버튼은 그대로다.
+   */
+  isZoneOutletHidden?: IsZoneOutletHidden;
   resolveZoneIcon?: ResolveZoneIcon;
   renderZone?: ResolveZoneRenderComponent;
   /**
@@ -212,6 +218,7 @@ export const UniverseCanvas = forwardRef<UniverseCanvasHandle, UniverseCanvasPro
     resolveZoneShape,
     resolveZoneColor,
     resolveZoneStyle,
+    isZoneOutletHidden,
     resolveZoneIcon,
     renderZone,
     renderZoneOverlay,
@@ -505,6 +512,7 @@ export const UniverseCanvas = forwardRef<UniverseCanvasHandle, UniverseCanvasPro
       resolveZoneShape,
       resolveZoneColor,
       resolveZoneStyle,
+      isZoneOutletHidden,
       resolveZoneIcon,
       resolveZoneRenderer: effectiveResolveZoneRenderer,
       resolveZoneOverlayRenderer: effectiveResolveZoneOverlayRenderer,
@@ -554,6 +562,7 @@ export const UniverseCanvas = forwardRef<UniverseCanvasHandle, UniverseCanvasPro
     resolveZoneShape,
     resolveZoneColor,
     resolveZoneStyle,
+    isZoneOutletHidden,
     resolveZoneIcon,
     effectiveResolveZoneRenderer,
     effectiveResolveZoneOverlayRenderer,
@@ -644,6 +653,7 @@ export const UniverseCanvas = forwardRef<UniverseCanvasHandle, UniverseCanvasPro
         editor={zoneMoveEditor}
         connectionPortShape={connectionPortShape}
         resolveZoneShape={resolveZoneShape}
+        isZoneOutletHidden={isZoneOutletHidden}
         resolvePathStyle={resolvePathStyle}
         onExclusionStateChange={setExclusionState}
         panOnBackgroundDrag={panOnBackgroundDrag}

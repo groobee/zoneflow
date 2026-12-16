@@ -20,13 +20,16 @@ import {
   resolveZoneAnchorRect,
   type ZoneAnchorKind,
 } from "../anchors.js";
-import { normalizeZoneShape, type ZoneAnchorRenderMode } from "../zoneShape.js";
+import {
+  normalizeZoneShape,
+  shouldDrawZoneOutlet,
+  type ZoneAnchorRenderMode,
+} from "../zoneShape.js";
 import {
   getEffectiveZoneSlot,
   getZoneDepth,
   isDescendantZone,
   isZoneInputEnabled,
-  isZoneOutputEnabled,
   type Point,
 } from "@zoneflow/core";
 import {
@@ -982,7 +985,7 @@ function drawZoneAnchors(params: {
   const shouldRenderAnchor = (kind: "inlet" | "outlet") =>
     kind === "inlet"
       ? isZoneInputEnabled(zone.zone, parentZone)
-      : isZoneOutputEnabled(zone.zone);
+      : shouldDrawZoneOutlet(zone.zone, input.isZoneOutletHidden);
 
   // 내부 탈출 합류 마커 — 자식(후손) 존의 패스가 이 컨테이너를 target 으로
   // 삼으면, 그 엣지들은 아웃렛 "안쪽 면"에서 만난다(graphLayoutEngine 라우팅).

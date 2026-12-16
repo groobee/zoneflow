@@ -12,6 +12,7 @@ import type {
 } from "@zoneflow/core";
 import type { TextScaleLevel, ZoneflowTheme, ZoneflowThemeInput } from "./theme.js";
 import type {
+  IsZoneOutletHidden,
   ResolveZoneColor,
   ResolveZoneIcon,
   ResolveZoneShape,
@@ -663,6 +664,7 @@ export type RendererDrawInput = {
   resolveZoneShape?: ResolveZoneShape;
   resolveZoneColor?: ResolveZoneColor;
   resolveZoneStyle?: ResolveZoneStyle;
+  isZoneOutletHidden?: IsZoneOutletHidden;
   resolveZoneIcon?: ResolveZoneIcon;
   resolveZoneRenderer?: ResolveZoneRenderer;
   resolveZoneOverlayRenderer?: ResolveZoneOverlayRenderer;
@@ -780,6 +782,7 @@ export type RendererInput = {
   resolveZoneShape?: ResolveZoneShape;
   resolveZoneColor?: ResolveZoneColor;
   resolveZoneStyle?: ResolveZoneStyle;
+  isZoneOutletHidden?: IsZoneOutletHidden;
   resolveZoneIcon?: ResolveZoneIcon;
   resolveZoneRenderer?: ResolveZoneRenderer;
   resolveZoneOverlayRenderer?: ResolveZoneOverlayRenderer;
