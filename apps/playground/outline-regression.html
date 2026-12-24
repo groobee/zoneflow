@@ -1,0 +1,93 @@
+<!doctype html>
+<!-- pnpm --filter playground dev, then open /outline-regression.html in Chromium. -->
+<title>Selection outline regression</title>
+<style>* { box-sizing: border-box } #root { position: absolute; inset: 0 }</style>
+<div id="root"></div>
+<output style="position:fixed;bottom:10px">Running</output>
+<script type="module">
+  import { createElement } from "react";
+  import { flushSync } from "react-dom";
+  import { createRoot } from "react-dom/client";
+  import { ZoneMoveEditorOverlay, defaultEditorTheme } from "@zoneflow/react";
+  import { model, layoutModel, pipeline, zoneVisual } from "../../packages/react/tests/outlineFixture.ts";
+
+  const result = document.querySelector("output");
+  function check(ok, message) {
+    if (!ok) {
+      result.textContent = "FAIL " + message;
+      throw Error(message);
+    }
+  }
+
+  layoutModel.zoneLayoutsById.start = zoneVisual.rect;
+  const root = createRoot(document.getElementById("root"));
+  flushSync(() => root.render(createElement(ZoneMoveEditorOverlay, {
+    model, layoutModel, camera: { x: 100, y: 180, zoom: 1 },
+    frame: { pipeline: {
+      ...pipeline,
+      visibility: {
+        zoneVisibilityById: { start: { isVisible: true } },
+        pathVisibilityById: { route: { shouldRenderNode: true } },
+      },
+      componentLayout: { zonesById: {}, pathsById: {} },
+    } },
+    editor: {
+      enabled: true,
+      onLayoutModelChange() {},
+      resolveTargetOutlineRadius: ({ kind }) =>
+        kind === "zone" ? [12, 12, 0, 0] : [0, 0, 12, 12],
+    },
+  })));
+
+  const { hover, selected, dragging } = defaultEditorTheme.targetOutline;
+  function computedColor(border) {
+    result.style.border = border;
+    const color = getComputedStyle(result).borderTopColor;
+    result.style.border = "";
+    return color;
+  }
+  // Shift toggles selection without starting a drag. Pointer 1 is the mouse, so it can be captured.
+  const steps = [
+    ["pointerover", "1px", computedColor(hover.border)],
+    ["pointerdown", "2px", computedColor(selected.border)],
+    ["pointerdown", "1px", computedColor(hover.border)],
+    ["pointerdown", "2px", computedColor(selected.border), {}],
+    ["pointermove", "2px", computedColor(dragging.border), { clientX: 40, clientY: 40 }],
+    ["pointerup", "2px", computedColor(selected.border), { clientX: 40, clientY: 40 }],
+  ];
+
+  for (const [title, radius] of [["Start move", "12px 12px 0px 0px"], ["Route", "0px 0px 12px 12px"]]) {
+    const hit = document.querySelector('[title="' + title + '"]');
+    check(hit, title);
+    async function send(type, width, color, init = { shiftKey: true }) {
+      hit.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1, ...init }));
+      // React can defer continuous pointer events. Wait for the outline to update.
+      const deadline = performance.now() + 1000;
+      do {
+        await new Promise(requestAnimationFrame);
+        const outline = hit.previousElementSibling;
+        const visible = outline?.getAttribute("aria-hidden") === "true";
+        if (!width && !visible) return;
+        if (width && visible && getComputedStyle(outline).borderTopWidth === width &&
+          getComputedStyle(outline).borderTopColor === color) return outline;
+      } while (performance.now() < deadline);
+      check(false, title + " did not render " + type + " " + (width ? width + " " + color : "idle"));
+    }
+    for (const [event, width, color, init] of steps) {
+      // Path rows stay attached to their zone, so only the zone drags.
+      if (event === "pointermove" && title === "Route") continue;
+      const outline = await send(event, width, color, init);
+      const style = getComputedStyle(hit);
+      check(style.borderTopWidth === width, title + " hit width " + width);
+      check(style.borderImageSource === "linear-gradient(rgba(0, 0, 0, 0), rgba(0, 0, 0, 0))",
+        title + " visible hit border " + width + " " + style.borderImageSource);
+      const outlineStyle = getComputedStyle(outline);
+      check(outlineStyle.pointerEvents === "none" && outlineStyle.borderRadius === radius,
+        title + " outline " + event + " " + outlineStyle.borderRadius);
+    }
+    await send("pointerdown");
+    await send("pointerout");
+    check(getComputedStyle(hit).borderImageSource === "none", title + " idle");
+  }
+  result.textContent = "PASS";
+</script>

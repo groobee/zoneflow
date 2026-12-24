@@ -414,7 +414,7 @@ export type ZoneMoveEditorConfig = {
    * 가려 클릭 불가하므로, 상호작용 요소는 이쪽에 둔다.) {@link PathOverlayRenderProps}.
    */
   renderPathOverlays?: (props: PathOverlayRenderProps) => ReactNode;
-  /** Matches the unselected hover outline to the rendered node. Null or omitted uses the default. */
+  /** Matches the hover, selection and drag outlines to the rendered node. Null or omitted uses the default. */
   resolveTargetOutlineRadius?: ResolveTargetOutlineRadius;
   /**
    * 패스 라벨의 output(retarget) 앵커 핸들 내부 비주얼을 커스터마이즈한다. 라이브러리는
@@ -5583,8 +5583,8 @@ export function ZoneMoveEditorOverlay(props: {
             draggingTargetKey: draggingTarget?.key ?? null,
           });
           const outlineStyle = getTargetOutlineStyle(target, visualState, resolvedEditorTheme);
-          const customHoverRadius =
-            visualState === "hover" && editor.resolveTargetOutlineRadius
+          const customOutlineRadius =
+            visualState !== "idle" && editor.resolveTargetOutlineRadius
               ? resolveScreenTargetOutlineRadius(
                   editor.resolveTargetOutlineRadius,
                   target,
@@ -5592,6 +5592,7 @@ export function ZoneMoveEditorOverlay(props: {
                   { model, layoutModel, zoom: camera.zoom }
                 )
               : undefined;
+          const hasCustomOutlineRadius = customOutlineRadius !== undefined;
           const zone = target.kind === "zone" ? model.zonesById[target.zoneId] : undefined;
           const isEditingZone =
             target.kind === "zone" && editingZoneId === target.zoneId;
@@ -6037,8 +6038,12 @@ export function ZoneMoveEditorOverlay(props: {
                         : "grab",
                 touchAction: "none",
                 ...outlineStyle,
-                ...(customHoverRadius !== undefined && {
-                  // Suppress the border paint while preserving its layout and hit shape.
+                ...(hasCustomOutlineRadius && {
+                  // Updating the border shorthand resets borderImage on hover → selection.
+                  // Keep it stable while the theme changes the hit area's border width.
+                  // borderImage must stay after border here for the same reason.
+                  "--zoneflow-hit-border": outlineStyle.border,
+                  border: "var(--zoneflow-hit-border)",
                   borderImage: "linear-gradient(transparent, transparent) 1",
                   background: "transparent",
                   boxShadow: "none",
@@ -6687,14 +6692,14 @@ export function ZoneMoveEditorOverlay(props: {
           );
           return (
             <Fragment key={target.key}>
-              {customHoverRadius !== undefined && (
+              {hasCustomOutlineRadius && (
                 <div
                   aria-hidden="true"
                   style={{
                     ...targetPosition,
                     ...outlineStyle,
                     boxSizing: "border-box",
-                    borderRadius: customHoverRadius,
+                    borderRadius: customOutlineRadius,
                     pointerEvents: "none",
                   }}
                 />
